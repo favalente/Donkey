@@ -56,7 +56,7 @@ header('X-Robots-Tag: noindex');
     <div id="stories" class="stories"><p class="carregando">Gerando imagem…</p></div>
   </main>
 
-  <script src="desenho.js?v=6"></script>
+  <script src="desenho.js?v=7"></script>
   <script>
     var DADOS = <?= json_encode($dadosTv, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
     var UNIDADE = <?= json_encode($unidade) ?>;

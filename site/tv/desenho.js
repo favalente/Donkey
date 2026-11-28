@@ -1,29 +1,18 @@
 // Desenho da tap list em 1920x1080 (fundo claro, cartões em 2 colunas), usado pela
 // tela da TV e pela imagem para o YouTube. As cervejas são divididas em telas pelos
-// grupos (da mais leve para a mais forte), com no máximo POR_TELA cervejas cada.
+// grupos (da mais leve para a mais forte), em sequência, com no máximo POR_TELA cervejas cada.
 (function () {
-  var W = 1920, H = 1080, POR_TELA = 8;
+  var W = 1920, H = 1080, POR_TELA = 10;
   var BEBAS = '"Bebas Neue", Impact, sans-serif', INTER = 'Inter, system-ui, sans-serif';
   var C = { fundo: '#f6efe2', cartao: '#ffffff', borda: '#e4d8c4', texto: '#1d1611', suave: '#6d5f50', ambar: '#d4861a' };
   var GRUPO = { 1: '#c4930c', 2: '#c2581c', 3: '#4f8f22', 4: '#7449b3' };
 
-  // Junta grupos inteiros numa tela enquanto couberem; grupo grande demais é quebrado
+  // Cartões em sequência, sem deixar tela meio vazia: o mínimo de telas possível (até POR_TELA
+  // cervejas cada) e a mesma quantidade em cada uma (13 cervejas = 7 + 6)
   function paginas(taps) {
-    var grupos = [];
-    taps.forEach(function (t) {
-      var g = grupos[grupos.length - 1];
-      if (!g || g.cat !== t.cat) grupos.push(g = { cat: t.cat, taps: [] });
-      g.taps.push(t);
-    });
-    var telas = [], atual = [];
-    grupos.forEach(function (g) {
-      for (var i = 0; i < g.taps.length; i += POR_TELA) {
-        var parte = g.taps.slice(i, i + POR_TELA);
-        if (atual.length && atual.length + parte.length > POR_TELA) { telas.push(atual); atual = []; }
-        atual = atual.concat(parte);
-      }
-    });
-    if (atual.length || !telas.length) telas.push(atual);
+    if (!taps.length) return [[]];
+    var n = Math.ceil(taps.length / POR_TELA), por = Math.ceil(taps.length / n), telas = [];
+    for (var i = 0; i < taps.length; i += por) telas.push(taps.slice(i, i + por));
     return telas;
   }
 
