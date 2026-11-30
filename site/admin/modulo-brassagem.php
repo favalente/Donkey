@@ -137,6 +137,19 @@ function brassagem_acao(string $acao): bool
             if ($acao === 'brassagem-lote' && preg_match('/^a[0-9a-f]{8,}$/', (string) ($_GET['alerta'] ?? ''))) {
                 brassagem_alertas_marcar([$_GET['alerta']]);
             }
+            // Lote no tanque sem receita, e a cerveja ganhou receita depois: entra sozinha no caderno
+            if ($acao === 'brassagem-lote' && isset($_GET['id'])) {
+                $b = dh_brassagem();
+                $i = dh_brassagem_indice($b['lotes'], (string) $_GET['id']);
+                if ($i !== null && empty($b['lotes'][$i]['receita']) && $b['lotes'][$i]['status'] !== 'finalizado'
+                    && ($cv = dh_lote_cerveja($b['lotes'][$i])) && ($rc = dh_receita_da_cerveja(dh_receitas(), $cv['id']))) {
+                    $b['lotes'][$i]['receita'] = dh_receita_copia($rc);
+                    if (($b['lotes'][$i]['cerveja_id'] ?? '') === '') {
+                        $b['lotes'][$i]['cerveja_id'] = $cv['id'];
+                    }
+                    dh_brassagem_salvar($b);
+                }
+            }
             return true;
 
         case 'brassagem-alerta-lido':
@@ -745,7 +758,11 @@ function brassagem_tela_lote(): void
                   ver();
                 });
                 ver();
-                if (s.value && !document.querySelector('[name=lote]').value) s.dispatchEvent(new Event('change'));
+                // O campo do lote vem depois deste script: espera a página montar
+                document.addEventListener('DOMContentLoaded', function () {
+                  var lt = document.querySelector('[name=lote]');
+                  if (s.value && lt && !lt.value) s.dispatchEvent(new Event('change'));
+                });
               })();
             </script>
             <div class="duas">
