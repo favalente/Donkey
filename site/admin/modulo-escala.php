@@ -6,7 +6,7 @@
 
 function escala_semana_param(): string
 {
-    $s = (string) ($_GET['semana'] ?? $_POST['semana'] ?? '');
+    $s = (string) ($_GET['semana'] ?? $_POST['semana'] ?? $_POST['dia'] ?? '');
     return dh_semana_inicio(preg_match('/^\d{4}-\d{2}-\d{2}$/', $s) ? $s : date('Y-m-d'));
 }
 
@@ -317,7 +317,7 @@ function escala_nav_semana(string $acao, string $segunda): void
 
 function escala_tela_semana(): void
 {
-    global $csrf;
+    global $csrf, $erro;
     $e = dh_escala();
     $segunda = escala_semana_param();
     $dias = array_values(array_filter(dh_semana_dias($segunda), fn($d) => isset(DH_ESCALA_DIAS_ABERTOS[(int) date('N', strtotime($d))]) || !empty($e['dias'][$d]['posicoes'])));
@@ -373,10 +373,18 @@ function escala_tela_semana(): void
               <table class="tabela-escala">
                 <thead><tr><th>Nome</th><th>Função / ambiente</th><th>Entrada</th><th>Saída</th><th class="sem-impressao"></th></tr></thead>
                 <tbody>
-                  <?php foreach (array_merge($pos, $pos ? [] : array_fill(0, 1, ['funcao' => '', 'pessoa' => '', 'entrada' => '', 'saida' => '', 'falta' => false, 'ajuste' => '', 'motivo' => ''])) as $k => $p): $pe = dh_escala_pessoa($e, $p['pessoa']); $fu = dh_escala_funcao($e, $p['funcao']); ?>
+                  <?php
+                    // Deu erro ao salvar este dia: a tela volta com o que foi digitado (nada se perde)
+                    $digitado = $erro && ($_GET['acao'] ?? '') === 'escala-dia-salvar' && ($_POST['dia'] ?? '') === $dia ? array_values((array) ($_POST['linhas'] ?? [])) : null;
+                    $linhasDia = $digitado !== null ? array_map(fn($l) => ['funcao' => '', 'pessoa' => '', '_nome' => (string) ($l['nome'] ?? ''), '_funcao' => (string) ($l['funcao'] ?? ''),
+                        'entrada' => (string) ($l['entrada'] ?? ''), 'saida' => (string) ($l['saida'] ?? ''), 'falta' => !empty($l['falta']), 'ajuste' => brassagem_num(str_replace(['−', '+'], ['-', ''], (string) ($l['ajuste'] ?? ''))),
+                        'motivo' => (string) ($l['motivo'] ?? ''), 'pago_caixa' => brassagem_num($l['pago_caixa'] ?? ''), 'chegada' => (string) ($l['chegada'] ?? ''), 'radio' => !empty($l['radio'])], $digitado)
+                        : array_merge($pos, $pos ? [] : array_fill(0, 1, ['funcao' => '', 'pessoa' => '', 'entrada' => '', 'saida' => '', 'falta' => false, 'ajuste' => '', 'motivo' => '']));
+                  ?>
+                  <?php foreach ($linhasDia as $k => $p): $pe = dh_escala_pessoa($e, $p['pessoa']); $fu = dh_escala_funcao($e, $p['funcao']); ?>
                     <tr class="<?= $p['pessoa'] === '' && $p['funcao'] !== '' ? 'vaga' : '' ?><?= !empty($p['falta']) ? ' falta' : '' ?><?= $pe && $pe['tipo'] === 'fixo' ? ' fixo' : '' ?>">
-                      <td><input name="linhas[<?= $k ?>][nome]" list="lista-pessoas" value="<?= e($pe['nome'] ?? '') ?>" placeholder="vaga" aria-label="Nome" autocomplete="off"><?php if (!empty($p['radio'])): ?><span class="so-impressao"> 📻</span><?php endif; ?></td>
-                      <td><input name="linhas[<?= $k ?>][funcao]" list="lista-funcoes" value="<?= e($fu['nome'] ?? '') ?>" placeholder="Função" aria-label="Função" autocomplete="off"></td>
+                      <td><input name="linhas[<?= $k ?>][nome]" list="lista-pessoas" value="<?= e($p['_nome'] ?? ($pe['nome'] ?? '')) ?>" placeholder="vaga" aria-label="Nome" autocomplete="off"><?php if (!empty($p['radio'])): ?><span class="so-impressao"> 📻</span><?php endif; ?></td>
+                      <td><input name="linhas[<?= $k ?>][funcao]" list="lista-funcoes" value="<?= e($p['_funcao'] ?? ($fu['nome'] ?? '')) ?>" placeholder="Função" aria-label="Função" autocomplete="off"></td>
                       <td><input name="linhas[<?= $k ?>][entrada]" value="<?= e($p['entrada']) ?>" inputmode="numeric" placeholder="<?= DH_ESCALA_ENTRADA_FREELA ?>" aria-label="Entrada"></td>
                       <td><input name="linhas[<?= $k ?>][saida]" value="<?= e($p['saida']) ?>" inputmode="numeric" placeholder="<?= e(DH_ESCALA_DIAS_ABERTOS[(int) date('N', strtotime($dia))] ?? '23:00') ?>" aria-label="Saída"></td>
                       <td class="sem-impressao acoes-linha">
@@ -483,6 +491,19 @@ function escala_tela_semana(): void
         // + Linha copia a última linha do dia (vazia) e × tira a linha
         document.querySelectorAll('.form-dia').forEach(function (form) {
           var corpo = form.querySelector('tbody');
+          // Antes de salvar: nome sem função avisa aqui mesmo (sem sair da página e sem perder nada)
+          form.addEventListener('submit', function (ev) {
+            var falta = [].find.call(corpo.querySelectorAll('tr'), function (tr) {
+              var n = tr.querySelector('[name$="[nome]"]'), f = tr.querySelector('[name$="[funcao]"]');
+              return n && f && n.value.trim() && !f.value.trim();
+            });
+            if (falta) {
+              ev.preventDefault();
+              var campo = falta.querySelector('[name$="[funcao]"]');
+              alert('Escolha a função de ' + falta.querySelector('[name$="[nome]"]').value.trim() + ' antes de salvar.');
+              campo.focus(); campo.scrollIntoView({ block: 'center' });
+            }
+          });
           form.querySelector('.mais-linha').addEventListener('click', function () {
             var ultima = corpo.querySelector('tr:last-child'), nova = ultima.cloneNode(true), n = Date.now();
             nova.className = '';
