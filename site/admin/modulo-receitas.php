@@ -11,6 +11,7 @@ function receitas_acao(string $acao): bool
         case 'receitas':
         case 'receita':
             exigir('receitas');
+            dh_receitas_sours_migrar();
             return true;
 
         case 'receita-imagem':

@@ -531,3 +531,27 @@ function dh_receitas_sours_aplicar(): array
     dh_receitas_salvar($r);
     return $feitas;
 }
+
+// Uma vez só, sozinho no servidor (pedido do dono): as sours sem receita recebem a base da Severina Sour
+// (Caju). Fica registrado num arquivo para não repetir; se a receita base ainda não existir, tenta depois.
+const DH_MIGR_SOURS = DH_RAIZ . '/dados/migr-sours-2026.ok';
+
+function dh_receitas_sours_migrar(): void
+{
+    if (is_file(DH_MIGR_SOURS) || !is_file(DH_ARQ_RECEITAS)) {
+        return;
+    }
+    try {
+        $s = dh_receitas_sours();
+        if (!$s['base']) {
+            return;
+        }
+        $feitas = $s['alvos'] ? dh_receitas_sours_aplicar() : [];
+        @file_put_contents(DH_MIGR_SOURS, date('Y-m-d H:i:s') . "\n" . implode("\n", $feitas));
+        if ($feitas) {
+            dh_notificar('receitas', '🍋', 'Base das sours copiada', 'A receita da Severina Sour (Caju), sem o caju, foi para: ' . implode(', ', $feitas) . '. Falta pôr a fruta de cada uma.', './?acao=receitas');
+        }
+    } catch (Throwable $e) {
+        // tenta de novo no próximo acesso
+    }
+}

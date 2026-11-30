@@ -74,6 +74,7 @@ function dh_lembretes_rodar(): array
     $l = dh_lembretes();
     $l['verificado_em'] = time();
     dh_lembretes_salvar($l);
+    dh_receitas_sours_migrar();
     $hoje = date('Y-m-d');
     $feitos = [];
     foreach (dh_contratos()['contratos'] as $k) {
