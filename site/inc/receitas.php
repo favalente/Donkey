@@ -477,3 +477,57 @@ function dh_receita_copia(array $x): array
 {
     return array_diff_key(dh_receita_simplificar($x), array_flip(['versoes', 'origem', 'arquivo']));
 }
+
+// ---- Sours: todas têm a mesma base da Severina Sour (Caju); muda só a fruta ----
+
+const DH_SOURS_RE = '/\bsour\b|berliner|\bgose\b|catharina|severina|azedinha|dragao do mar|maracutaia|strawberry/';
+
+// A receita base (Severina Sour Caju) e as sours do cadastro que ainda não têm receita
+function dh_receitas_sours(?array $r = null): array
+{
+    $r ??= dh_receitas();
+    $cervejas = dh_brassagem_cervejas();
+    $base = null;
+    foreach ($r['receitas'] as $x) {
+        $cv = array_column($cervejas, null, 'id')[$x['cerveja_id']] ?? null;
+        $txt = dh_sem_acento(mb_strtolower($x['nome'] . ' ' . ($cv['nome'] ?? '')));
+        if (str_contains($txt, 'severina') && str_contains($txt, 'caju') && (!$base || ($x['atualizado_em'] ?? '') > ($base['atualizado_em'] ?? ''))) {
+            $base = $x;
+        }
+    }
+    $alvos = [];
+    foreach ($cervejas as $c) {
+        $txt = dh_sem_acento(mb_strtolower($c['nome'] . ' ' . ($c['estilo'] ?? '')));
+        if (preg_match(DH_SOURS_RE, $txt) && !dh_receita_da_cerveja($r, $c['id']) && (!$base || $c['id'] !== $base['cerveja_id'])) {
+            $alvos[] = $c;
+        }
+    }
+    return ['base' => $base, 'alvos' => $alvos];
+}
+
+// Copia a base para cada sour sem receita (sem o caju: a fruta de cada uma entra na receita dela)
+function dh_receitas_sours_aplicar(): array
+{
+    $r = dh_receitas();
+    $s = dh_receitas_sours($r);
+    if (!$s['base']) {
+        throw new RuntimeException('Não achei a receita da Severina Sour (Caju) em Receitas.');
+    }
+    $feitas = [];
+    foreach ($s['alvos'] as $c) {
+        $x = $s['base'];
+        $x['id'] = dh_id_novo('rc');
+        $x['nome'] = $c['nome'];
+        $x['cerveja_id'] = $c['id'];
+        $x['insumos'] = array_values(array_filter($x['insumos'], fn($it) => !str_contains(dh_sem_acento(mb_strtolower((string) $it['nome'])), 'caju')));
+        $x['imagem'] = '';
+        $x['versoes'] = [];
+        $x['origem'] = 'manual';
+        $x['arquivo'] = '';
+        $x['atualizado_em'] = date('Y-m-d H:i:s');
+        $r['receitas'][] = $x;
+        $feitas[] = $c['nome'];
+    }
+    dh_receitas_salvar($r);
+    return $feitas;
+}

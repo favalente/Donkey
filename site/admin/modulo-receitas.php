@@ -155,6 +155,12 @@ function receitas_acao(string $acao): bool
             dh_receitas_salvar($r);
             ir('./?acao=receita&id=' . $x['id'], 'Receita ' . $x['nome'] . ' salva.');
 
+        case 'receitas-sours':
+            exigir_post();
+            exigir('receitas');
+            $feitas = dh_receitas_sours_aplicar();
+            ir('./?acao=receitas', $feitas ? 'Base da Severina Sour (Caju) copiada para: ' . implode(', ', $feitas) . '. Falta só pôr a fruta de cada uma.' : 'Todas as sours já têm receita.');
+
         case 'receita-excluir':
             exigir_post();
             exigir('receitas');
@@ -231,6 +237,13 @@ function receitas_tela_lista(): void
         <label class="check"><input type="checkbox" id="so-com-receita"> Só com receita</label>
       </div>
       <p class="dica" id="filtro-vazio" hidden>Nenhuma receita com esse nome.</p>
+      <?php $sours = dh_receitas_sours($r); global $csrf; if ($sours['base'] && $sours['alvos']): ?>
+        <form method="post" action="./?acao=receitas-sours" class="aviso" onsubmit="return confirm('Copiar a receita da Severina Sour (Caju), sem o caju, para estas sours?');">
+          <?= $csrf ?>
+          <p>🍋 <b>Base das sours:</b> copiar a receita da <b><?= e($sours['base']['nome']) ?></b> (sem o caju) para as sours que ainda não têm receita: <?= e(implode(', ', array_column($sours['alvos'], 'nome'))) ?>. Depois é só pôr a fruta de cada uma.</p>
+          <button class="btn primario">Copiar a base para <?= count($sours['alvos']) ?> sour<?= count($sours['alvos']) > 1 ? 's' : '' ?></button>
+        </form>
+      <?php endif; ?>
       <?php if ($soltas): ?>
         <h2>Sem cerveja ligada</h2>
         <ul class="lista-lotes">
