@@ -132,6 +132,21 @@ function dh_lembretes_rodar(): array
     } catch (Throwable $e) {
         error_log('Lembrete do caderno de chegada: ' . $e->getMessage());
     }
+    // Gerente do dia: lembrete no celular do sócio que é o gerente hoje, a partir das 15h
+    try {
+        $chave = 'gerente|' . date('Y-m-d');
+        $esc = dh_escala();
+        $ger = dh_escala_gerente($esc, date('Y-m-d'));
+        if ($ger && ($ger['login'] ?? '') !== '' && date('H:i') >= '15:00' && date('H:i') < '22:00' && !isset(dh_lembretes()['enviados'][$chave])) {
+            dh_notificar('', '👔', 'Hoje você é o gerente', 'Gerente do dia na Aldeota (' . DH_DIAS_SEMANA[(int) date('w')] . ', ' . date('d/m') . ').', './?acao=escala#dia-' . date('Y-m-d'), '', [$ger['login']], 'gerente_dia');
+            $l = dh_lembretes();
+            $l['enviados'][$chave] = date('Y-m-d');
+            dh_lembretes_salvar($l);
+            $feitos[] = 'Lembrete do gerente do dia';
+        }
+    } catch (Throwable $e) {
+        error_log('Gerente do dia: ' . $e->getMessage());
+    }
     // Lembrete diário dos cadernos de brassagem
     try {
         $chave = dh_brassagem_lembrete_rodar(dh_lembretes()['enviados']);

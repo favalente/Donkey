@@ -363,3 +363,49 @@ function dh_escala_extrato(array $linha, string $segunda): string
     }
     return $t . (($linha['caixa'] ?? 0) > 0 ? "\nJá recebido no caixa: " . dh_moeda($linha['caixa']) : '') . "\nA receber: " . dh_moeda($linha['total']);
 }
+
+// ---- Gerente do dia (só Aldeota): um dos sócios por dia, escolhido toda semana ----
+// $e['socios'] = [['id', 'nome', 'login']] (login do painel, para o lembrete no celular)
+// $e['gerentes'][dia] = id do sócio
+
+function dh_escala_socio(array $e, string $id): ?array
+{
+    foreach ($e['socios'] ?? [] as $s) {
+        if ($s['id'] === $id) {
+            return $s;
+        }
+    }
+    return null;
+}
+
+function dh_escala_gerente(array $e, string $dia): ?array
+{
+    return dh_escala_socio($e, (string) ($e['gerentes'][$dia] ?? ''));
+}
+
+// Preenche os dias sem gerente dividindo igual (quem tem menos dias na semana; evita o mesmo em dias seguidos)
+function dh_escala_gerentes_sugerir(array $e, array $dias): array
+{
+    $socios = array_column($e['socios'] ?? [], 'id');
+    if (!$socios) {
+        return $e['gerentes'] ?? [];
+    }
+    $g = $e['gerentes'] ?? [];
+    $conta = array_fill_keys($socios, 0);
+    foreach ($dias as $d) {
+        if (isset($g[$d], $conta[$g[$d]])) {
+            $conta[$g[$d]]++;
+        }
+    }
+    $anterior = '';
+    foreach ($dias as $i => $d) {
+        if (empty($g[$d]) || !isset($conta[$g[$d]])) {
+            $opcoes = $socios;
+            usort($opcoes, fn($a, $b) => [$conta[$a], $a === $anterior, array_search($a, $socios)] <=> [$conta[$b], $b === $anterior, array_search($b, $socios)]);
+            $g[$d] = $opcoes[0];
+            $conta[$opcoes[0]]++;
+        }
+        $anterior = $g[$d];
+    }
+    return $g;
+}

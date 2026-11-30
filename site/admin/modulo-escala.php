@@ -106,6 +106,50 @@ function escala_acao(string $acao): bool
             dh_escala_salvar($e);
             ir('./?acao=escala&semana=' . dh_semana_inicio($dia) . '#dia-' . $dia, escala_dia_nome($dia) . ' salva: ' . count($pos) . ' posições' . ($especial ? ' (véspera de feriado / evento: diárias de sexta e sábado)' : '') . '.');
 
+        case 'escala-gerentes':
+            // Gerente do dia da semana (um sócio por dia); "sugerir" preenche os dias vazios dividindo igual
+            exigir_post();
+            exigir('escala');
+            $telaErro = 'escala';
+            $segunda = escala_semana_param();
+            $e = dh_escala();
+            $dias = array_values(array_filter(dh_semana_dias($segunda), fn($d) => isset(DH_ESCALA_DIAS_ABERTOS[(int) date('N', strtotime($d))])));
+            foreach ((array) ($_POST['g'] ?? []) as $d => $id) {
+                if (in_array($d, $dias, true)) {
+                    if ($id !== '' && dh_escala_socio($e, (string) $id)) {
+                        $e['gerentes'][$d] = (string) $id;
+                    } else {
+                        unset($e['gerentes'][$d]);
+                    }
+                }
+            }
+            if (!empty($_POST['sugerir'])) {
+                $e['gerentes'] = dh_escala_gerentes_sugerir($e, $dias);
+            }
+            dh_escala_salvar($e);
+            ir('./?acao=escala&semana=' . $segunda . '#gerentes', 'Gerentes da semana salvos.');
+
+        case 'escala-socios':
+            // Sócios que se revezam como gerente do dia (nome e usuário do painel, para o lembrete)
+            exigir_post();
+            exigir('usuarios');
+            $telaErro = 'escala';
+            global $usuarios;
+            $e = dh_escala();
+            $novos = [];
+            foreach ((array) ($_POST['socios'] ?? []) as $x) {
+                $nome = mb_substr(trim((string) ($x['nome'] ?? '')), 0, 40);
+                if ($nome === '') {
+                    continue;
+                }
+                $id = preg_match('/^s[\w]+$/', (string) ($x['id'] ?? '')) ? (string) $x['id'] : dh_id_novo('s');
+                $login = isset($usuarios[(string) ($x['login'] ?? '')]) ? (string) $x['login'] : '';
+                $novos[] = ['id' => $id, 'nome' => $nome, 'login' => $login];
+            }
+            $e['socios'] = $novos;
+            dh_escala_salvar($e);
+            ir('./?acao=escala&semana=' . escala_semana_param() . '#gerentes', 'Sócios salvos.');
+
         case 'escala-copiar-dia':
             // Copia as posições de outro dia (o dia anterior ou o mesmo dia da semana passada)
             exigir_post();
@@ -342,6 +386,7 @@ function escala_tela_semana(): void
           <?php endforeach; ?>
         </nav>
       <?php endif; ?>
+      <?php escala_card_gerentes($e, $segunda); ?>
       <h1 class="so-impressao">Escala · semana de <?= date('d/m', strtotime($segunda)) ?> a <?= date('d/m', strtotime($segunda . ' +6 days')) ?></h1>
       <div class="botoes-semana sem-impressao">
         <?php if ($vazia && $temAnterior): ?>
@@ -357,7 +402,7 @@ function escala_tela_semana(): void
       <div class="dias-escala">
         <?php foreach ($dias as $n => $dia): $pos = $e['dias'][$dia]['posicoes'] ?? []; $antes = date('Y-m-d', strtotime($dia . ' -1 day')); while (!isset(DH_ESCALA_DIAS_ABERTOS[(int) date('N', strtotime($antes))]) && empty($e['dias'][$antes]['posicoes']) && $antes > date('Y-m-d', strtotime($dia . ' -7 days'))) { $antes = date('Y-m-d', strtotime($antes . ' -1 day')); } $semPassada = date('Y-m-d', strtotime($dia . ' -7 days')); ?>
           <section class="dia-escala" id="dia-<?= $dia ?>">
-            <h2 class="dia-titulo"><?= e(mb_strtoupper(escala_dia_nome($dia))) ?><?= !empty($e['dias'][$dia]['especial']) ? ' ⭐' : '' ?><?php if ($pos): $preench = count(array_filter($pos, fn($p) => $p['pessoa'] !== '')); ?> <small><?= $preench ?> de <?= count($pos) ?> preenchidas</small><?php endif; ?></h2>
+            <h2 class="dia-titulo"><?= e(mb_strtoupper(escala_dia_nome($dia))) ?><?= !empty($e['dias'][$dia]['especial']) ? ' ⭐' : '' ?><?php if ($ger = dh_escala_gerente($e, $dia)): ?> <span class="dia-gerente">👔 <?= e($ger['nome']) ?></span><?php endif; ?><?php if ($pos): $preench = count(array_filter($pos, fn($p) => $p['pessoa'] !== '')); ?> <small><?= $preench ?> de <?= count($pos) ?> preenchidas</small><?php endif; ?></h2>
             <?php if (!$pos): ?>
               <p class="dica sem-impressao">Sem escala ainda.</p>
               <div class="botoes-dia sem-impressao">
@@ -449,7 +494,8 @@ function escala_tela_semana(): void
             if (logo.complete && logo.naturalWidth) g.drawImage(logo, pad, 30, 127, 180);
             g.fillStyle = '#1a120a'; g.font = fonte(800, 40); g.fillText('ESCALA', pad + 160, 92);
             g.font = fonte(900, 78); g.fillText(d.dia.toUpperCase() + ' ' + d.data, pad + 160, 172);
-            if (d.especial) { g.font = fonte(700, 30); g.fillText('⭐ Véspera de feriado / evento', pad + 160, 216); }
+            var sub = [d.gerente ? '👔 Gerente: ' + d.gerente : '', d.especial ? '⭐ Véspera de feriado / evento' : ''].filter(Boolean).join('   ·   ');
+            if (sub) { g.font = fonte(700, 30); g.fillText(sub, pad + 160, 216, W - pad - 160 - pad); }
             // cabeçalho das colunas
             g.fillStyle = '#b9a58f'; g.font = fonte(700, 26);
             g.fillText('FUNÇÃO', pad, topo - 22); g.fillText('NOME', pad + 340, topo - 22);
@@ -529,6 +575,9 @@ function escala_tela_semana(): void
 function escala_texto_dia(array $e, string $dia): string
 {
     $t = '*Escala · ' . escala_dia_nome($dia) . "*\n";
+    if ($ger = dh_escala_gerente($e, $dia)) {
+        $t .= '👔 Gerente do dia: ' . $ger['nome'] . "\n";
+    }
     foreach (escala_dados_imagem($e, $dia)['linhas'] as $l) {
         $t .= $l['funcao'] . ' – ' . $l['nome'] . ($l['radio'] ? ' 📻' : '') . ' · ' . $l['entrada'] . '–' . $l['saida'] . "\n";
     }
@@ -547,7 +596,7 @@ function escala_dados_imagem(array $e, string $dia): array
         $linhas[] = ['funcao' => dh_escala_funcao($e, $p['funcao'])['nome'] ?? '', 'nome' => $pe['nome'], 'entrada' => $p['entrada'], 'saida' => $p['saida'], 'radio' => !empty($p['radio'])];
     }
     return ['dia' => DH_DIAS_SEMANA_ESCALA[(int) date('N', strtotime($dia))], 'data' => date('d/m', strtotime($dia)), 'especial' => !empty($e['dias'][$dia]['especial']),
-        'arquivo' => 'escala-' . $dia . '.png', 'linhas' => $linhas];
+        'arquivo' => 'escala-' . $dia . '.png', 'linhas' => $linhas, 'gerente' => dh_escala_gerente($e, $dia)['nome'] ?? ''];
 }
 
 function escala_tela_equipe(): void
@@ -748,4 +797,55 @@ function financeiro_abas(string $ativa): void
         echo '<a href="./?acao=' . $acao . '" class="' . ($acao === $ativa ? 'ativo' : '') . '"><span aria-hidden="true">' . $ic . '</span>' . e($rot) . '</a>';
     }
     echo '</nav>';
+}
+
+// 👔 Gerente do dia (Aldeota): um sócio por dia da semana; lista dos sócios e o resumo da semana
+function escala_card_gerentes(array $e, string $segunda): void
+{
+    global $csrf, $usuarios;
+    $dias = array_values(array_filter(dh_semana_dias($segunda), fn($d) => isset(DH_ESCALA_DIAS_ABERTOS[(int) date('N', strtotime($d))])));
+    $socios = $e['socios'] ?? [];
+    $conta = [];
+    foreach ($dias as $d) {
+        if ($g = dh_escala_gerente($e, $d)) {
+            $conta[$g['nome']] = ($conta[$g['nome']] ?? 0) + 1;
+        }
+    }
+    ?>
+      <section class="gerentes-semana sem-impressao" id="gerentes">
+        <h2>👔 Gerente do dia</h2>
+        <?php if (!$socios): ?>
+          <p class="dica">Cadastre os sócios que se revezam como gerente (abaixo, em "Sócios").</p>
+        <?php else: ?>
+          <form method="post" action="./?acao=escala-gerentes" class="gerentes-form">
+            <?= $csrf ?><input type="hidden" name="semana" value="<?= e($segunda) ?>">
+            <div class="gerentes-dias">
+              <?php foreach ($dias as $d): $atual = (string) ($e['gerentes'][$d] ?? ''); ?>
+                <label class="<?= $d === date('Y-m-d') ? 'hoje' : '' ?>"><b><?= e(mb_substr(escala_dia_nome($d, true), 0, 3)) ?> <?= date('d', strtotime($d)) ?></b>
+                  <select name="g[<?= $d ?>]" onchange="this.form.submit()"><option value="">—</option><?php foreach ($socios as $s): ?><option value="<?= e($s['id']) ?>" <?= $atual === $s['id'] ? 'selected' : '' ?>><?= e($s['nome']) ?></option><?php endforeach; ?></select></label>
+              <?php endforeach; ?>
+            </div>
+            <p class="gerentes-conta"><?= $conta ? e(implode(' · ', array_map(fn($n, $q) => $n . ' ' . $q . 'x', array_keys($conta), $conta))) : 'Ninguém escolhido ainda nesta semana.' ?></p>
+            <?php if (array_filter($dias, fn($d) => !dh_escala_gerente($e, $d))): ?><button class="btn secundario" name="sugerir" value="1">✨ Preencher os dias vazios (dividindo igual)</button><?php endif; ?>
+          </form>
+        <?php endif; ?>
+        <?php if (pode('usuarios')): ?>
+          <details class="gerentes-socios"<?= !$socios ? ' open' : '' ?>>
+            <summary>Sócios</summary>
+            <p class="dica">Ligue cada sócio ao usuário dele no painel para ele receber no celular, às 15h, o aviso "Hoje você é o gerente".</p>
+            <form method="post" action="./?acao=escala-socios" class="form-cerveja">
+              <?= $csrf ?><input type="hidden" name="semana" value="<?= e($segunda) ?>">
+              <?php foreach (array_merge($socios, array_fill(0, max(1, 4 - count($socios)), ['id' => '', 'nome' => '', 'login' => ''])) as $i => $s): ?>
+                <div class="duas">
+                  <input type="hidden" name="socios[<?= $i ?>][id]" value="<?= e($s['id']) ?>">
+                  <label>Nome <input name="socios[<?= $i ?>][nome]" value="<?= e($s['nome']) ?>" maxlength="40" placeholder="Nome do sócio"></label>
+                  <label>Usuário do painel <select name="socios[<?= $i ?>][login]"><option value="">— sem usuário —</option><?php foreach ($usuarios as $u): ?><option value="<?= e($u['login']) ?>" <?= $s['login'] === $u['login'] ? 'selected' : '' ?>><?= e($u['nome']) ?> (<?= e($u['login']) ?>)</option><?php endforeach; ?></select></label>
+                </div>
+              <?php endforeach; ?>
+              <button class="btn primario">Salvar sócios</button>
+            </form>
+          </details>
+        <?php endif; ?>
+      </section>
+    <?php
 }
