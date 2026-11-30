@@ -66,7 +66,6 @@ function chegada_tela(string $tela): bool
     ?>
       <div class="caderno">
         <h1 class="caderno-dia">📒 <?= e(mb_strtoupper(DH_DIAS_SEMANA[(int) date('w', strtotime($dia))])) ?><small><?= e(date('d/m', strtotime($dia))) ?></small></h1>
-        <?php if ($ger = dh_escala_gerente($e, $dia)): ?><p class="caderno-gerente">👔 Gerente hoje: <b><?= e($ger['nome']) ?></b></p><?php endif; ?>
         <?php if (!$linhas): ?>
           <p class="caderno-vazio">Hoje não tem freelancer na escala.</p>
         <?php else: ?>

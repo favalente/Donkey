@@ -19,6 +19,12 @@ function escala_dia_param(): string
     return $d;
 }
 
+function escala_mes_param(): string
+{
+    $m = (string) ($_GET['mes'] ?? $_POST['mes'] ?? '');
+    return preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $m) ? $m : date('Y-m');
+}
+
 function escala_dia_nome(string $dia, bool $curto = false): string
 {
     $n = DH_DIAS_SEMANA_ESCALA[(int) date('N', strtotime($dia))];
@@ -81,8 +87,38 @@ function escala_acao(string $acao): bool
             exigir('escala');
             return true;
         case 'freelancers':
+        case 'gerentes-pagamento':
             exigir('freelancers');
             return true;
+
+        case 'gerente-diaria':
+            exigir_post();
+            exigir('freelancers');
+            $e = dh_escala();
+            $e['config']['gerente_diaria'] = brassagem_num($_POST['diaria'] ?? '');
+            dh_escala_salvar($e);
+            ir('./?acao=gerentes-pagamento&mes=' . escala_mes_param(), 'Valor do dia de gerente salvo.');
+
+        case 'gerente-pagar':
+            // Pagamento mensal do sócio (último dia do mês ou dia 1º do seguinte)
+            exigir_post();
+            exigir('freelancers');
+            $telaErro = 'gerentes-pagamento';
+            $mes = escala_mes_param();
+            $id = (string) ($_POST['socio'] ?? '');
+            $e = dh_escala();
+            if (!empty($_POST['desfazer'])) {
+                unset($e['pag_gerentes'][$mes][$id]);
+                dh_escala_salvar($e);
+                ir('./?acao=gerentes-pagamento&mes=' . $mes, 'Pagamento desfeito.');
+            }
+            $l = dh_escala_gerentes_mes($e, $mes)[$id] ?? null;
+            if (!$l) {
+                throw new RuntimeException('Esse sócio não foi gerente neste mês.');
+            }
+            $e['pag_gerentes'][$mes][$id] = ['valor' => $l['total'], 'dias' => $l['dias'], 'pago_em' => date('Y-m-d H:i:s'), 'por' => $usuario['nome']];
+            dh_escala_salvar($e);
+            ir('./?acao=gerentes-pagamento&mes=' . $mes, $l['socio']['nome'] . ': ' . dh_moeda($l['total']) . ' marcado como pago.');
 
         case 'escala-dia-salvar':
         case 'escala-colar':
@@ -335,7 +371,7 @@ function escala_acao(string $acao): bool
 
 function escala_tela(string $tela): bool
 {
-    $telas = ['escala' => 'escala_tela_semana', 'escala-equipe' => 'escala_tela_equipe', 'escala-funcoes' => 'escala_tela_funcoes', 'freelancers' => 'escala_tela_freelancers'];
+    $telas = ['escala' => 'escala_tela_semana', 'escala-equipe' => 'escala_tela_equipe', 'escala-funcoes' => 'escala_tela_funcoes', 'freelancers' => 'escala_tela_freelancers', 'gerentes-pagamento' => 'escala_tela_gerentes_pagamento'];
     if (!isset($telas[$tela])) {
         return false;
     }
@@ -788,7 +824,7 @@ function escala_tela_freelancers(): void
 // Abas do Financeiro: Freelancers · Bandas · Chope
 function financeiro_abas(string $ativa): void
 {
-    $abas = array_filter(['freelancers' => ['Freelancers', pode('freelancers'), '👷'], 'relatorio' => ['Bandas', pode('relatorio'), '🎸'], 'relatorios' => ['Chope', pode('vendas'), '🍺']], fn($a) => $a[1]);
+    $abas = array_filter(['freelancers' => ['Freelancers', pode('freelancers'), '👷'], 'gerentes-pagamento' => ['Gerentes', pode('freelancers'), '👔'], 'relatorio' => ['Bandas', pode('relatorio'), '🎸'], 'relatorios' => ['Chope', pode('vendas'), '🍺']], fn($a) => $a[1]);
     if (count($abas) < 2) {
         return;
     }
@@ -826,7 +862,7 @@ function escala_card_gerentes(array $e, string $segunda): void
               <?php endforeach; ?>
             </div>
             <p class="gerentes-conta"><?= $conta ? e(implode(' · ', array_map(fn($n, $q) => $n . ' ' . $q . 'x', array_keys($conta), $conta))) : 'Ninguém escolhido ainda nesta semana.' ?></p>
-            <?php if (array_filter($dias, fn($d) => !dh_escala_gerente($e, $d))): ?><button class="btn secundario" name="sugerir" value="1">✨ Preencher os dias vazios (dividindo igual)</button><?php endif; ?>
+            <?php if (array_filter($dias, fn($d) => !dh_escala_gerente($e, $d))): ?><button class="btn secundario" name="sugerir" value="1">✨ Sugerir para os dias vazios</button><?php endif; ?>
           </form>
         <?php endif; ?>
         <?php if (pode('usuarios')): ?>
@@ -847,5 +883,54 @@ function escala_card_gerentes(array $e, string $segunda): void
           </details>
         <?php endif; ?>
       </section>
+    <?php
+}
+
+// 💰 Financeiro → 👔 Gerentes: dias de gerente de cada sócio no mês × valor do dia; pago no último dia
+// do mês (ou no dia 1º do seguinte)
+function escala_tela_gerentes_pagamento(): void
+{
+    global $csrf;
+    $e = dh_escala();
+    $mes = escala_mes_param();
+    $linhas = dh_escala_gerentes_mes($e, $mes);
+    $pagos = $e['pag_gerentes'][$mes] ?? [];
+    $diaria = (string) ($e['config']['gerente_diaria'] ?? '');
+    $ini = $mes . '-01';
+    $nomeMes = DH_MESES[(int) date('n', strtotime($ini))] . ' de ' . date('Y', strtotime($ini));
+    financeiro_abas('gerentes-pagamento');
+    ?>
+      <h1>👔 Gerentes</h1>
+      <div class="semana-nav">
+        <a class="semana-seta" href="./?acao=gerentes-pagamento&amp;mes=<?= date('Y-m', strtotime($ini . ' -1 month')) ?>" aria-label="Mês anterior">‹</a>
+        <div class="semana-centro"><small><?= $mes === date('Y-m') ? 'Este mês' : 'Mês' ?></small><strong><?= e($nomeMes) ?></strong></div>
+        <a class="semana-seta" href="./?acao=gerentes-pagamento&amp;mes=<?= date('Y-m', strtotime($ini . ' +1 month')) ?>" aria-label="Próximo mês">›</a>
+      </div>
+      <form method="post" action="./?acao=gerente-diaria" class="form-cerveja gerente-diaria">
+        <?= $csrf ?><input type="hidden" name="mes" value="<?= e($mes) ?>">
+        <label>Valor por dia de gerente (R$) <input name="diaria" inputmode="decimal" value="<?= e($diaria !== '' ? dh_num($diaria) : '') ?>" placeholder="0,00"></label>
+        <button class="btn secundario">Salvar</button>
+      </form>
+      <p class="dica">Pagamento mensal, no último dia do mês (<?= date('d/m', strtotime(date('Y-m-t', strtotime($ini)))) ?>) ou no dia 1º do mês seguinte. Os dias saem da <a href="./?acao=escala">escala</a> (👔 Gerente do dia); para corrigir, mude o gerente do dia lá.</p>
+      <?php if (!$linhas): ?><p class="dica">Nenhum dia de gerente neste mês.</p><?php endif; ?>
+      <ul class="lista-freelas">
+        <?php foreach ($linhas as $id => $l): $pg = $pagos[$id] ?? null; ?>
+          <li class="<?= $pg ? 'pago' : '' ?>">
+            <details>
+              <summary><strong><?= e($l['socio']['nome']) ?></strong><span><?= count($l['dias']) ?> dia<?= count($l['dias']) > 1 ? 's' : '' ?></span>
+                <b class="valor-freela"><?= $diaria !== '' ? e(dh_moeda($l['total'])) : '—' ?></b><?= $pg ? '<em class="tag ct-ok">Pago ' . e(date('d/m', strtotime($pg['pago_em']))) . '</em>' : '<em class="tag ct-preenchimento">A pagar</em>' ?></summary>
+              <p><?= e(implode(' · ', array_map(fn($d) => escala_dia_nome($d, true), $l['dias']))) ?></p>
+              <?php if ($pg && abs($pg['valor'] - $l['total']) > 0.005): ?><p class="aviso">A escala mudou depois do pagamento: foi pago <?= e(dh_moeda($pg['valor'])) ?>, agora soma <?= e(dh_moeda($l['total'])) ?>.</p><?php endif; ?>
+              <div class="card-botoes">
+                <?php if (!$pg): ?>
+                  <form method="post" action="./?acao=gerente-pagar" onsubmit="return confirm('Marcar <?= e(addslashes($l['socio']['nome'])) ?> como pago (<?= e(dh_moeda($l['total'])) ?>)?');"><?= $csrf ?><input type="hidden" name="mes" value="<?= e($mes) ?>"><input type="hidden" name="socio" value="<?= e($id) ?>"><button class="btn primario" <?= $diaria === '' ? 'disabled' : '' ?>>✅ Marcar como pago</button></form>
+                <?php else: ?>
+                  <form method="post" action="./?acao=gerente-pagar" onsubmit="return confirm('Desfazer o pagamento?');"><?= $csrf ?><input type="hidden" name="mes" value="<?= e($mes) ?>"><input type="hidden" name="socio" value="<?= e($id) ?>"><input type="hidden" name="desfazer" value="1"><button class="btn secundario">↩ Desfazer pagamento</button></form>
+                <?php endif; ?>
+              </div>
+            </details>
+          </li>
+        <?php endforeach; ?>
+      </ul>
     <?php
 }

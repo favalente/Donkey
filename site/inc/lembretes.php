@@ -147,6 +147,22 @@ function dh_lembretes_rodar(): array
     } catch (Throwable $e) {
         error_log('Gerente do dia: ' . $e->getMessage());
     }
+    // Pagamento mensal dos gerentes: no último dia do mês, a partir das 10h, o resumo de cada sócio
+    try {
+        $chave = 'gerente-pag|' . date('Y-m');
+        $esc = dh_escala();
+        $mesG = dh_escala_gerentes_mes($esc, date('Y-m'));
+        if (date('d') === date('t') && date('H:i') >= '10:00' && $mesG && (float) ($esc['config']['gerente_diaria'] ?? 0) > 0 && !isset(dh_lembretes()['enviados'][$chave])) {
+            $txt = implode(' · ', array_map(fn($l) => $l['socio']['nome'] . ' ' . dh_moeda($l['total']) . ' (' . count($l['dias']) . ' dias)', $mesG));
+            dh_notificar('freelancers', '👔', 'Pagamento dos gerentes de ' . DH_MESES[(int) date('n')], $txt . '.', './?acao=gerentes-pagamento&mes=' . date('Y-m'), '', [], 'gerente_pagamento');
+            $l = dh_lembretes();
+            $l['enviados'][$chave] = date('Y-m-d');
+            dh_lembretes_salvar($l);
+            $feitos[] = 'Pagamento dos gerentes';
+        }
+    } catch (Throwable $e) {
+        error_log('Pagamento dos gerentes: ' . $e->getMessage());
+    }
     // Lembrete diário dos cadernos de brassagem
     try {
         $chave = dh_brassagem_lembrete_rodar(dh_lembretes()['enviados']);
