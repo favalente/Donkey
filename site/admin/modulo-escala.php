@@ -22,7 +22,8 @@ function escala_dia_param(): string
 function escala_mes_param(): string
 {
     $m = (string) ($_GET['mes'] ?? $_POST['mes'] ?? '');
-    return preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $m) ? $m : date('Y-m');
+    // Sem mês escolhido: nos primeiros dias do mês, o mês passado (é quando se paga)
+    return preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $m) ? $m : ((int) date('j') <= 7 ? date('Y-m', strtotime('first day of last month')) : date('Y-m'));
 }
 
 function escala_dia_nome(string $dia, bool $curto = false): string
@@ -90,6 +91,43 @@ function escala_acao(string $acao): bool
         case 'gerentes-pagamento':
             exigir('freelancers');
             return true;
+
+        case 'gerentes-planilha':
+            // Planilha do mês (abre no Excel): cada dia com o gerente e o valor, e o total de cada sócio
+            exigir('freelancers');
+            $mes = escala_mes_param();
+            $e = dh_escala();
+            $linhas = dh_escala_gerentes_mes($e, $mes);
+            $diaria = (float) ($e['config']['gerente_diaria'] ?? 0);
+            $n = fn($v) => number_format((float) $v, 2, ',', '.');
+            $out = fopen('php://temp', 'w+');
+            fwrite($out, "\xEF\xBB\xBF");
+            $ini = $mes . '-01';
+            fputcsv($out, ['Gerência · ' . DH_MESES[(int) date('n', strtotime($ini))] . ' de ' . date('Y', strtotime($ini)) . ' · pagamento em ' . date('d/m/Y', strtotime($ini . ' +1 month'))], ';');
+            fputcsv($out, [], ';');
+            fputcsv($out, ['Data', 'Dia', 'Gerente', 'Valor (R$)'], ';');
+            $todos = [];
+            foreach ($linhas as $l) {
+                foreach ($l['dias'] as $d) {
+                    $todos[$d] = $l['socio']['nome'];
+                }
+            }
+            ksort($todos);
+            foreach ($todos as $d => $nome) {
+                fputcsv($out, [date('d/m/Y', strtotime($d)), DH_DIAS_SEMANA_ESCALA[(int) date('N', strtotime($d))], $nome, $n($diaria)], ';');
+            }
+            fputcsv($out, [], ';');
+            fputcsv($out, ['Sócio', 'Dias', 'Valor por dia (R$)', 'A receber (R$)'], ';');
+            foreach ($linhas as $l) {
+                fputcsv($out, [$l['socio']['nome'], count($l['dias']), $n($diaria), $n($l['total'])], ';');
+            }
+            fputcsv($out, ['Total', array_sum(array_map(fn($l) => count($l['dias']), $linhas)), '', $n(array_sum(array_column($linhas, 'total')))], ';');
+            rewind($out);
+            header('Content-Type: text/csv; charset=utf-8');
+            header('Content-Disposition: attachment; filename="gerencia-' . $mes . '.csv"');
+            header('Cache-Control: private, no-store');
+            echo stream_get_contents($out);
+            exit;
 
         case 'gerente-diaria':
             exigir_post();
@@ -438,7 +476,7 @@ function escala_tela_semana(): void
       <div class="dias-escala">
         <?php foreach ($dias as $n => $dia): $pos = $e['dias'][$dia]['posicoes'] ?? []; $antes = date('Y-m-d', strtotime($dia . ' -1 day')); while (!isset(DH_ESCALA_DIAS_ABERTOS[(int) date('N', strtotime($antes))]) && empty($e['dias'][$antes]['posicoes']) && $antes > date('Y-m-d', strtotime($dia . ' -7 days'))) { $antes = date('Y-m-d', strtotime($antes . ' -1 day')); } $semPassada = date('Y-m-d', strtotime($dia . ' -7 days')); ?>
           <section class="dia-escala" id="dia-<?= $dia ?>">
-            <h2 class="dia-titulo"><?= e(mb_strtoupper(escala_dia_nome($dia))) ?><?= !empty($e['dias'][$dia]['especial']) ? ' ⭐' : '' ?><?php if ($ger = dh_escala_gerente($e, $dia)): ?> <span class="dia-gerente">👔 <?= e($ger['nome']) ?></span><?php endif; ?><?php if ($pos): $preench = count(array_filter($pos, fn($p) => $p['pessoa'] !== '')); ?> <small><?= $preench ?> de <?= count($pos) ?> preenchidas</small><?php endif; ?></h2>
+            <h2 class="dia-titulo"><?= e(mb_strtoupper(escala_dia_nome($dia))) ?><?= !empty($e['dias'][$dia]['especial']) ? ' ⭐' : '' ?><?php if ($pos): $preench = count(array_filter($pos, fn($p) => $p['pessoa'] !== '')); ?> <small><?= $preench ?> de <?= count($pos) ?> preenchidas</small><?php endif; ?></h2>
             <?php if (!$pos): ?>
               <p class="dica sem-impressao">Sem escala ainda.</p>
               <div class="botoes-dia sem-impressao">
@@ -530,8 +568,7 @@ function escala_tela_semana(): void
             if (logo.complete && logo.naturalWidth) g.drawImage(logo, pad, 30, 127, 180);
             g.fillStyle = '#1a120a'; g.font = fonte(800, 40); g.fillText('ESCALA', pad + 160, 92);
             g.font = fonte(900, 78); g.fillText(d.dia.toUpperCase() + ' ' + d.data, pad + 160, 172);
-            var sub = [d.gerente ? '👔 Gerente: ' + d.gerente : '', d.especial ? '⭐ Véspera de feriado / evento' : ''].filter(Boolean).join('   ·   ');
-            if (sub) { g.font = fonte(700, 30); g.fillText(sub, pad + 160, 216, W - pad - 160 - pad); }
+            if (d.especial) { g.font = fonte(700, 30); g.fillText('⭐ Véspera de feriado / evento', pad + 160, 216); }
             // cabeçalho das colunas
             g.fillStyle = '#b9a58f'; g.font = fonte(700, 26);
             g.fillText('FUNÇÃO', pad, topo - 22); g.fillText('NOME', pad + 340, topo - 22);
@@ -611,9 +648,6 @@ function escala_tela_semana(): void
 function escala_texto_dia(array $e, string $dia): string
 {
     $t = '*Escala · ' . escala_dia_nome($dia) . "*\n";
-    if ($ger = dh_escala_gerente($e, $dia)) {
-        $t .= '👔 Gerente do dia: ' . $ger['nome'] . "\n";
-    }
     foreach (escala_dados_imagem($e, $dia)['linhas'] as $l) {
         $t .= $l['funcao'] . ' – ' . $l['nome'] . ($l['radio'] ? ' 📻' : '') . ' · ' . $l['entrada'] . '–' . $l['saida'] . "\n";
     }
@@ -632,7 +666,7 @@ function escala_dados_imagem(array $e, string $dia): array
         $linhas[] = ['funcao' => dh_escala_funcao($e, $p['funcao'])['nome'] ?? '', 'nome' => $pe['nome'], 'entrada' => $p['entrada'], 'saida' => $p['saida'], 'radio' => !empty($p['radio'])];
     }
     return ['dia' => DH_DIAS_SEMANA_ESCALA[(int) date('N', strtotime($dia))], 'data' => date('d/m', strtotime($dia)), 'especial' => !empty($e['dias'][$dia]['especial']),
-        'arquivo' => 'escala-' . $dia . '.png', 'linhas' => $linhas, 'gerente' => dh_escala_gerente($e, $dia)['nome'] ?? ''];
+        'arquivo' => 'escala-' . $dia . '.png', 'linhas' => $linhas];
 }
 
 function escala_tela_equipe(): void
@@ -861,8 +895,12 @@ function escala_card_gerentes(array $e, string $segunda): void
                   <select name="g[<?= $d ?>]" onchange="this.form.submit()"><option value="">—</option><?php foreach ($socios as $s): ?><option value="<?= e($s['id']) ?>" <?= $atual === $s['id'] ? 'selected' : '' ?>><?= e($s['nome']) ?></option><?php endforeach; ?></select></label>
               <?php endforeach; ?>
             </div>
+            <?php $img = ['titulo' => 'Semana ' . date('d/m', strtotime($dias[0])) . ' a ' . date('d/m', strtotime(end($dias))), 'arquivo' => 'gerencia-' . $segunda . '.png',
+                'linhas' => array_map(fn($d) => ['dia' => mb_strtoupper(DH_DIAS_SEMANA_ESCALA[(int) date('N', strtotime($d))]), 'data' => date('d/m', strtotime($d)), 'nome' => dh_escala_gerente($e, $d)['nome'] ?? '—'], $dias)];
+              $txtG = "*Escala de gerência · " . $img['titulo'] . "*\n" . implode("\n", array_map(fn($l) => $l['dia'] . ' ' . $l['data'] . ' – ' . $l['nome'], $img['linhas'])); ?>
             <p class="gerentes-conta"><?= $conta ? e(implode(' · ', array_map(fn($n, $q) => $n . ' ' . $q . 'x', array_keys($conta), $conta))) : 'Ninguém escolhido ainda nesta semana.' ?></p>
-            <?php if (array_filter($dias, fn($d) => !dh_escala_gerente($e, $d))): ?><button class="btn secundario" name="sugerir" value="1">✨ Sugerir para os dias vazios</button><?php endif; ?>
+            <div class="botoes-link"><?php if (array_filter($dias, fn($d) => !dh_escala_gerente($e, $d))): ?><button class="btn secundario" name="sugerir" value="1">✨ Sugerir para os dias vazios</button><?php endif; ?>
+            <?php if ($conta): ?><button type="button" class="btn primario" id="btn-img-gerencia" data-g="<?= e(json_encode($img, JSON_UNESCAPED_UNICODE)) ?>" data-texto="<?= e($txtG) ?>">📤 Imagem da gerência</button><?php endif; ?></div>
           </form>
         <?php endif; ?>
         <?php if (pode('usuarios')): ?>
@@ -883,6 +921,40 @@ function escala_card_gerentes(array $e, string $segunda): void
           </details>
         <?php endif; ?>
       </section>
+      <script>
+      // 📤 Imagem só da gerência (mesmo estilo da escala da equipe): dia, data e o sócio de cada dia
+      (function () {
+        var b = document.getElementById('btn-img-gerencia'); if (!b) return;
+        var logo = new Image(); logo.src = '../assets/img/logo-donkey-head-mini.png';
+        b.addEventListener('click', function () {
+          var d = JSON.parse(b.dataset.g), texto = b.dataset.texto;
+          var W = 1080, pad = 64, linhaH = 110, topo = 300, n = d.linhas.length, H = topo + n * linhaH + 130;
+          var c = document.createElement('canvas'); c.width = W; c.height = H;
+          var g = c.getContext('2d'), fonte = function (peso, px) { return peso + ' ' + px + 'px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'; };
+          g.fillStyle = '#16110d'; g.fillRect(0, 0, W, H);
+          g.fillStyle = '#e9a23b'; g.fillRect(0, 0, W, 240);
+          if (logo.complete && logo.naturalWidth) g.drawImage(logo, pad, 30, 127, 180);
+          g.fillStyle = '#1a120a'; g.font = fonte(800, 40); g.fillText('ESCALA DE GERÊNCIA', pad + 160, 92);
+          g.font = fonte(900, 64); g.fillText(d.titulo.toUpperCase(), pad + 160, 172, W - pad - 160 - pad);
+          g.fillStyle = '#b9a58f'; g.font = fonte(700, 26);
+          g.fillText('DIA', pad, topo - 22); g.fillText('GERENTE', pad + 430, topo - 22);
+          d.linhas.forEach(function (l, i) {
+            var y = topo + i * linhaH, meio = y + linhaH / 2 + 14;
+            if (i % 2 === 0) { g.fillStyle = '#261e18'; g.fillRect(pad - 20, y, W - 2 * pad + 40, linhaH); }
+            g.fillStyle = '#e9a23b'; g.font = fonte(800, 40); g.fillText(l.dia, pad, meio);
+            g.fillStyle = '#b9a58f'; g.font = fonte(600, 30); g.fillText(l.data, pad + 270, meio);
+            g.fillStyle = '#f4ece1'; g.font = fonte(800, 50); g.fillText(l.nome, pad + 430, meio, W - pad - (pad + 430));
+          });
+          g.fillStyle = '#8a7a68'; g.font = fonte(600, 28); g.fillText('Donkey Head Cervejaria · Aldeota', pad, H - 50);
+          c.toBlob(function (blob) {
+            var arq = new File([blob], d.arquivo, { type: 'image/png' });
+            if (navigator.canShare && navigator.canShare({ files: [arq] })) { navigator.share({ files: [arq], title: 'Escala de gerência' }).catch(function () {}); return; }
+            var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = d.arquivo; document.body.appendChild(a); a.click(); a.remove();
+            window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
+          }, 'image/png');
+        });
+      })();
+      </script>
     <?php
 }
 
@@ -911,8 +983,10 @@ function escala_tela_gerentes_pagamento(): void
         <label>Valor por dia de gerente (R$) <input name="diaria" inputmode="decimal" value="<?= e($diaria !== '' ? dh_num($diaria) : '') ?>" placeholder="0,00"></label>
         <button class="btn secundario">Salvar</button>
       </form>
-      <p class="dica">Pagamento mensal, no último dia do mês (<?= date('d/m', strtotime(date('Y-m-t', strtotime($ini)))) ?>) ou no dia 1º do mês seguinte. Os dias saem da <a href="./?acao=escala">escala</a> (👔 Gerente do dia); para corrigir, mude o gerente do dia lá.</p>
-      <?php if (!$linhas): ?><p class="dica">Nenhum dia de gerente neste mês.</p><?php endif; ?>
+      <p class="dica">Pagamento no dia <b><?= date('d/m/Y', strtotime($ini . ' +1 month')) ?></b> (sempre no dia 1º do mês seguinte). Os dias saem da <a href="./?acao=escala">escala</a> (👔 Gerente do dia); para corrigir, mude o gerente do dia lá.</p>
+      <?php if (!$linhas): ?><p class="dica">Nenhum dia de gerente neste mês.</p><?php else: ?>
+        <p><a class="btn primario largo" href="./?acao=gerentes-planilha&amp;mes=<?= e($mes) ?>">⬇ Baixar a planilha do mês (Excel)</a></p>
+      <?php endif; ?>
       <ul class="lista-freelas">
         <?php foreach ($linhas as $id => $l): $pg = $pagos[$id] ?? null; ?>
           <li class="<?= $pg ? 'pago' : '' ?>">

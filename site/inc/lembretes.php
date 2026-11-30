@@ -147,14 +147,15 @@ function dh_lembretes_rodar(): array
     } catch (Throwable $e) {
         error_log('Gerente do dia: ' . $e->getMessage());
     }
-    // Pagamento mensal dos gerentes: no último dia do mês, a partir das 10h, o resumo de cada sócio
+    // Pagamento dos gerentes: no dia 1º, a partir das 9h, o resumo do mês que passou (com a planilha)
     try {
-        $chave = 'gerente-pag|' . date('Y-m');
+        $mesPassado = date('Y-m', strtotime('first day of last month'));
+        $chave = 'gerente-pag|' . $mesPassado;
         $esc = dh_escala();
-        $mesG = dh_escala_gerentes_mes($esc, date('Y-m'));
-        if (date('d') === date('t') && date('H:i') >= '10:00' && $mesG && (float) ($esc['config']['gerente_diaria'] ?? 0) > 0 && !isset(dh_lembretes()['enviados'][$chave])) {
+        $mesG = dh_escala_gerentes_mes($esc, $mesPassado);
+        if (date('j') === '1' && date('H:i') >= '09:00' && $mesG && (float) ($esc['config']['gerente_diaria'] ?? 0) > 0 && !isset(dh_lembretes()['enviados'][$chave])) {
             $txt = implode(' · ', array_map(fn($l) => $l['socio']['nome'] . ' ' . dh_moeda($l['total']) . ' (' . count($l['dias']) . ' dias)', $mesG));
-            dh_notificar('freelancers', '👔', 'Pagamento dos gerentes de ' . DH_MESES[(int) date('n')], $txt . '.', './?acao=gerentes-pagamento&mes=' . date('Y-m'), '', [], 'gerente_pagamento');
+            dh_notificar('freelancers', '👔', 'Hoje é o pagamento dos gerentes (' . DH_MESES[(int) date('n', strtotime($mesPassado . '-01'))] . ')', $txt . '.', './?acao=gerentes-pagamento&mes=' . $mesPassado, '', [], 'gerente_pagamento');
             $l = dh_lembretes();
             $l['enviados'][$chave] = date('Y-m-d');
             dh_lembretes_salvar($l);
