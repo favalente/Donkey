@@ -8,6 +8,13 @@ const DH_ARQ_MANUTENCAO = DH_RAIZ . '/dados/manutencao.json';
 // Setores sugeridos (dá para digitar outro)
 const DH_MANUTENCAO_SETORES = ['Rooftop', 'Piso superior', 'Piso inferior', 'Calçada', 'Bar', 'Cozinha', 'Banheiros', 'Câmara fria', 'Chopeiras', 'Fábrica', 'Elétrica', 'Hidráulica', 'Fachada'];
 const DH_MANUTENCAO_PRIORIDADES = ['normal' => 'Normal', 'urgente' => '🔴 Urgente'];
+const DH_MANUTENCAO_STATUS = ['pendente' => '⏳ Pendente', 'andamento' => '🔧 Em andamento', 'finalizado' => '✅ Finalizado'];
+
+// Situação do item (os antigos só tinham "feita")
+function dh_manutencao_status(array $x): string
+{
+    return isset(DH_MANUTENCAO_STATUS[$x['status'] ?? '']) ? $x['status'] : (!empty($x['feita']) ? 'finalizado' : 'pendente');
+}
 
 function dh_manutencao(): array
 {

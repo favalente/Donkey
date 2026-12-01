@@ -1015,3 +1015,8 @@ h3 small { font-weight: 400; color: var(--muted); }
 .man-botoes { display: flex; gap: 6px; align-items: center; }
 .man-botoes form { margin: 0; }
 .man-botoes .btn-feita { border: 0; border-radius: 999px; padding: 10px 14px; background: var(--ok); color: #fff; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.man-status { margin: 0 !important; width: auto !important; padding: 8px 10px !important; border-radius: 999px !important; font-weight: 700; }
+.man-item.st-andamento { border-left: 6px solid #e9a23b; }
+.man-item.st-andamento .man-status { background: #fdf0d9; }
+.man-item.st-finalizado .man-status { background: var(--verde-bg); }
+@media (max-width: 560px) { .man-item { flex-wrap: wrap; } .man-botoes { width: 100%; justify-content: flex-end; } }
