@@ -212,15 +212,14 @@ function escala_acao(string $acao): bool
             $telaErro = 'escala';
             global $usuarios;
             $e = dh_escala();
+            // Sócio = usuário do painel marcado (o nome vem do usuário; o id fica o mesmo se ele já era sócio)
             $novos = [];
-            foreach ((array) ($_POST['socios'] ?? []) as $x) {
-                $nome = mb_substr(trim((string) ($x['nome'] ?? '')), 0, 40);
-                if ($nome === '') {
+            $antigos = array_column($e['socios'] ?? [], null, 'login');
+            foreach (array_unique(array_map('strval', (array) ($_POST['socios'] ?? []))) as $login) {
+                if (!isset($usuarios[$login])) {
                     continue;
                 }
-                $id = preg_match('/^s[\w]+$/', (string) ($x['id'] ?? '')) ? (string) $x['id'] : dh_id_novo('s');
-                $login = isset($usuarios[(string) ($x['login'] ?? '')]) ? (string) $x['login'] : '';
-                $novos[] = ['id' => $id, 'nome' => $nome, 'login' => $login];
+                $novos[] = ['id' => $antigos[$login]['id'] ?? 's' . $login, 'nome' => $usuarios[$login]['nome'], 'login' => $login];
             }
             $e['socios'] = $novos;
             dh_escala_salvar($e);
@@ -908,15 +907,11 @@ function escala_card_gerentes(array $e, string $segunda): void
         <?php if (pode('usuarios')): ?>
           <details class="gerentes-socios"<?= !$socios ? ' open' : '' ?>>
             <summary>Sócios</summary>
-            <p class="dica">Ligue cada sócio ao usuário dele no painel para ele receber no celular, às 15h, o aviso "Hoje você é o gerente".</p>
+            <p class="dica">Marque os usuários do painel que são sócios. Cada um recebe no celular, às 15h, o aviso "Hoje você é o gerente".</p>
             <form method="post" action="./?acao=escala-socios" class="form-cerveja">
               <?= $csrf ?><input type="hidden" name="semana" value="<?= e($segunda) ?>">
-              <?php foreach (array_merge($socios, array_fill(0, max(1, 4 - count($socios)), ['id' => '', 'nome' => '', 'login' => ''])) as $i => $s): ?>
-                <div class="duas">
-                  <input type="hidden" name="socios[<?= $i ?>][id]" value="<?= e($s['id']) ?>">
-                  <label>Nome <input name="socios[<?= $i ?>][nome]" value="<?= e($s['nome']) ?>" maxlength="40" placeholder="Nome do sócio"></label>
-                  <label>Usuário do painel <select name="socios[<?= $i ?>][login]"><option value="">— sem usuário —</option><?php foreach ($usuarios as $u): ?><option value="<?= e($u['login']) ?>" <?= $s['login'] === $u['login'] ? 'selected' : '' ?>><?= e($u['nome']) ?> (<?= e($u['login']) ?>)</option><?php endforeach; ?></select></label>
-                </div>
+              <?php $marcados = array_column($socios, 'login'); foreach ($usuarios as $u): ?>
+                <label class="check"><input type="checkbox" name="socios[]" value="<?= e($u['login']) ?>" <?= in_array($u['login'], $marcados, true) ? 'checked' : '' ?>> <?= e($u['nome']) ?> <small>(<?= e($u['login']) ?> · <?= e(DH_PAPEIS[$u['papel']] ?? $u['papel']) ?>)</small></label>
               <?php endforeach; ?>
               <button class="btn primario">Salvar sócios</button>
             </form>

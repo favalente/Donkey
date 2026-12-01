@@ -370,8 +370,14 @@ function dh_escala_extrato(array $linha, string $segunda): string
 
 function dh_escala_socio(array $e, string $id): ?array
 {
+    static $usuarios = null;
     foreach ($e['socios'] ?? [] as $s) {
         if ($s['id'] === $id) {
+            // O nome é o do usuário do painel (se mudar lá, muda aqui)
+            $usuarios ??= json_decode((string) @file_get_contents(DH_ARQ_USUARIOS), true) ?: [];
+            if (($s['login'] ?? '') !== '' && isset($usuarios[$s['login']]['nome'])) {
+                $s['nome'] = $usuarios[$s['login']]['nome'];
+            }
             return $s;
         }
     }
