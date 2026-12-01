@@ -98,7 +98,6 @@ function escala_acao(string $acao): bool
             $mes = escala_mes_param();
             $e = dh_escala();
             $linhas = dh_escala_gerentes_mes($e, $mes);
-            $diaria = (float) ($e['config']['gerente_diaria'] ?? 0);
             $n = fn($v) => number_format((float) $v, 2, ',', '.');
             $out = fopen('php://temp', 'w+');
             fwrite($out, "\xEF\xBB\xBF");
@@ -107,6 +106,7 @@ function escala_acao(string $acao): bool
             fputcsv($out, [], ';');
             fputcsv($out, ['Data', 'Dia', 'Gerente', 'Valor (R$)'], ';');
             $todos = [];
+            $porSocio = [];
             foreach ($linhas as $l) {
                 foreach ($l['dias'] as $d) {
                     $todos[$d] = $l['socio']['nome'];
@@ -114,14 +114,15 @@ function escala_acao(string $acao): bool
             }
             ksort($todos);
             foreach ($todos as $d => $nome) {
-                fputcsv($out, [date('d/m/Y', strtotime($d)), DH_DIAS_SEMANA_ESCALA[(int) date('N', strtotime($d))], $nome, $n($diaria)], ';');
+                fputcsv($out, [date('d/m/Y', strtotime($d)), DH_DIAS_SEMANA_ESCALA[(int) date('N', strtotime($d))] . (!empty($e['dias'][$d]['especial']) ? ' (véspera/evento)' : ''), $nome, $n(dh_escala_gerente_valor($e, $d))], ';');
             }
             fputcsv($out, [], ';');
-            fputcsv($out, ['Sócio', 'Dias', 'Valor por dia (R$)', 'A receber (R$)'], ';');
+            fputcsv($out, ['Sócio', 'Dias de semana', 'Sex/Sáb', 'A receber (R$)'], ';');
+            $fds = fn($l) => count(array_filter($l['dias'], fn($d) => in_array((int) date('N', strtotime($d)), [5, 6], true) || !empty($e['dias'][$d]['especial'])));
             foreach ($linhas as $l) {
-                fputcsv($out, [$l['socio']['nome'], count($l['dias']), $n($diaria), $n($l['total'])], ';');
+                fputcsv($out, [$l['socio']['nome'], count($l['dias']) - $fds($l), $fds($l), $n($l['total'])], ';');
             }
-            fputcsv($out, ['Total', array_sum(array_map(fn($l) => count($l['dias']), $linhas)), '', $n(array_sum(array_column($linhas, 'total')))], ';');
+            fputcsv($out, ['Total', array_sum(array_map(fn($l) => count($l['dias']) - $fds($l), $linhas)), array_sum(array_map($fds, $linhas)), $n(array_sum(array_column($linhas, 'total')))], ';');
             rewind($out);
             header('Content-Type: text/csv; charset=utf-8');
             header('Content-Disposition: attachment; filename="gerencia-' . $mes . '.csv"');
@@ -134,6 +135,7 @@ function escala_acao(string $acao): bool
             exigir('freelancers');
             $e = dh_escala();
             $e['config']['gerente_diaria'] = brassagem_num($_POST['diaria'] ?? '');
+            $e['config']['gerente_diaria_fds'] = brassagem_num($_POST['diaria_fds'] ?? '');
             dh_escala_salvar($e);
             ir('./?acao=gerentes-pagamento&mes=' . escala_mes_param(), 'Valor do dia de gerente salvo.');
 
@@ -968,6 +970,8 @@ function escala_tela_gerentes_pagamento(): void
     $linhas = dh_escala_gerentes_mes($e, $mes);
     $pagos = $e['pag_gerentes'][$mes] ?? [];
     $diaria = (string) ($e['config']['gerente_diaria'] ?? '');
+    $diariaFds = (string) ($e['config']['gerente_diaria_fds'] ?? '');
+    $temValor = $diaria !== '' || $diariaFds !== '';
     $ini = $mes . '-01';
     $nomeMes = DH_MESES[(int) date('n', strtotime($ini))] . ' de ' . date('Y', strtotime($ini));
     financeiro_abas('gerentes-pagamento');
@@ -980,7 +984,10 @@ function escala_tela_gerentes_pagamento(): void
       </div>
       <form method="post" action="./?acao=gerente-diaria" class="form-cerveja gerente-diaria">
         <?= $csrf ?><input type="hidden" name="mes" value="<?= e($mes) ?>">
-        <label>Valor por dia de gerente (R$) <input name="diaria" inputmode="decimal" value="<?= e($diaria !== '' ? dh_num($diaria) : '') ?>" placeholder="0,00"></label>
+        <div class="duas">
+          <label>Dia de semana (R$) <small>(ter, qua, qui, dom)</small><input name="diaria" inputmode="decimal" value="<?= e($diaria !== '' ? dh_num($diaria) : '') ?>" placeholder="150,00"></label>
+          <label>Sexta e sábado (R$) <small>(e véspera de feriado / evento)</small><input name="diaria_fds" inputmode="decimal" value="<?= e($diariaFds !== '' ? dh_num($diariaFds) : '') ?>" placeholder="200,00"></label>
+        </div>
         <button class="btn secundario">Salvar</button>
       </form>
       <p class="dica">Pagamento no dia <b><?= date('d/m/Y', strtotime($ini . ' +1 month')) ?></b> (sempre no dia 1º do mês seguinte). Os dias saem da <a href="./?acao=escala">escala</a> (👔 Gerente do dia); para corrigir, mude o gerente do dia lá.</p>
@@ -992,12 +999,12 @@ function escala_tela_gerentes_pagamento(): void
           <li class="<?= $pg ? 'pago' : '' ?>">
             <details>
               <summary><strong><?= e($l['socio']['nome']) ?></strong><span><?= count($l['dias']) ?> dia<?= count($l['dias']) > 1 ? 's' : '' ?></span>
-                <b class="valor-freela"><?= $diaria !== '' ? e(dh_moeda($l['total'])) : '—' ?></b><?= $pg ? '<em class="tag ct-ok">Pago ' . e(date('d/m', strtotime($pg['pago_em']))) . '</em>' : '<em class="tag ct-preenchimento">A pagar</em>' ?></summary>
-              <p><?= e(implode(' · ', array_map(fn($d) => escala_dia_nome($d, true), $l['dias']))) ?></p>
+                <b class="valor-freela"><?= $temValor ? e(dh_moeda($l['total'])) : '—' ?></b><?= $pg ? '<em class="tag ct-ok">Pago ' . e(date('d/m', strtotime($pg['pago_em']))) . '</em>' : '<em class="tag ct-preenchimento">A pagar</em>' ?></summary>
+              <p><?= e(implode(' · ', array_map(fn($d) => escala_dia_nome($d, true) . ' ' . dh_moeda(dh_escala_gerente_valor($e, $d)), $l['dias']))) ?></p>
               <?php if ($pg && abs($pg['valor'] - $l['total']) > 0.005): ?><p class="aviso">A escala mudou depois do pagamento: foi pago <?= e(dh_moeda($pg['valor'])) ?>, agora soma <?= e(dh_moeda($l['total'])) ?>.</p><?php endif; ?>
               <div class="card-botoes">
                 <?php if (!$pg): ?>
-                  <form method="post" action="./?acao=gerente-pagar" onsubmit="return confirm('Marcar <?= e(addslashes($l['socio']['nome'])) ?> como pago (<?= e(dh_moeda($l['total'])) ?>)?');"><?= $csrf ?><input type="hidden" name="mes" value="<?= e($mes) ?>"><input type="hidden" name="socio" value="<?= e($id) ?>"><button class="btn primario" <?= $diaria === '' ? 'disabled' : '' ?>>✅ Marcar como pago</button></form>
+                  <form method="post" action="./?acao=gerente-pagar" onsubmit="return confirm('Marcar <?= e(addslashes($l['socio']['nome'])) ?> como pago (<?= e(dh_moeda($l['total'])) ?>)?');"><?= $csrf ?><input type="hidden" name="mes" value="<?= e($mes) ?>"><input type="hidden" name="socio" value="<?= e($id) ?>"><button class="btn primario" <?= !$temValor ? 'disabled' : '' ?>>✅ Marcar como pago</button></form>
                 <?php else: ?>
                   <form method="post" action="./?acao=gerente-pagar" onsubmit="return confirm('Desfazer o pagamento?');"><?= $csrf ?><input type="hidden" name="mes" value="<?= e($mes) ?>"><input type="hidden" name="socio" value="<?= e($id) ?>"><input type="hidden" name="desfazer" value="1"><button class="btn secundario">↩ Desfazer pagamento</button></form>
                 <?php endif; ?>

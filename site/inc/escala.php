@@ -411,9 +411,15 @@ function dh_escala_gerentes_sugerir(array $e, array $dias): array
 }
 
 // Dias de gerente de cada sócio no mês (AAAA-MM) e o total a pagar (dias × valor do dia)
+// Valor do dia de gerente: sexta e sábado (e véspera de feriado / evento) um valor; os outros dias, outro
+function dh_escala_gerente_valor(array $e, string $dia): float
+{
+    $fds = in_array((int) date('N', strtotime($dia)), [5, 6], true) || !empty($e['dias'][$dia]['especial']);
+    return (float) ($fds ? ($e['config']['gerente_diaria_fds'] ?? 0) : ($e['config']['gerente_diaria'] ?? 0));
+}
+
 function dh_escala_gerentes_mes(array $e, string $mes): array
 {
-    $diaria = (float) ($e['config']['gerente_diaria'] ?? 0);
     $r = [];
     $g = $e['gerentes'] ?? [];
     ksort($g);
@@ -423,7 +429,7 @@ function dh_escala_gerentes_mes(array $e, string $mes): array
         }
         $r[$id] ??= ['socio' => $s, 'dias' => [], 'total' => 0.0];
         $r[$id]['dias'][] = (string) $dia;
-        $r[$id]['total'] = round(count($r[$id]['dias']) * $diaria, 2);
+        $r[$id]['total'] = round($r[$id]['total'] + dh_escala_gerente_valor($e, (string) $dia), 2);
     }
     return $r;
 }

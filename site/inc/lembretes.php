@@ -153,7 +153,7 @@ function dh_lembretes_rodar(): array
         $chave = 'gerente-pag|' . $mesPassado;
         $esc = dh_escala();
         $mesG = dh_escala_gerentes_mes($esc, $mesPassado);
-        if (date('j') === '1' && date('H:i') >= '09:00' && $mesG && (float) ($esc['config']['gerente_diaria'] ?? 0) > 0 && !isset(dh_lembretes()['enviados'][$chave])) {
+        if (date('j') === '1' && date('H:i') >= '09:00' && $mesG && ((float) ($esc['config']['gerente_diaria'] ?? 0) > 0 || (float) ($esc['config']['gerente_diaria_fds'] ?? 0) > 0) && !isset(dh_lembretes()['enviados'][$chave])) {
             $txt = implode(' · ', array_map(fn($l) => $l['socio']['nome'] . ' ' . dh_moeda($l['total']) . ' (' . count($l['dias']) . ' dias)', $mesG));
             dh_notificar('freelancers', '👔', 'Hoje é o pagamento dos gerentes (' . DH_MESES[(int) date('n', strtotime($mesPassado . '-01'))] . ')', $txt . '.', './?acao=gerentes-pagamento&mes=' . $mesPassado, '', [], 'gerente_pagamento');
             $l = dh_lembretes();
