@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 const DH_ARQ_USUARIOS = DH_RAIZ . '/dados/usuarios.json';
-const DH_PAPEIS = ['admin' => 'Administrador', 'financeiro' => 'Financeiro', 'designer' => 'Designer', 'barman' => 'Barman', 'cervejaria' => 'Cervejaria', 'chegada' => 'Caderno de chegada'];
+const DH_PAPEIS = ['admin' => 'Administrador', 'financeiro' => 'Financeiro', 'designer' => 'Designer', 'barman' => 'Barman', 'cervejaria' => 'Cervejaria', 'chegada' => 'Caderno de chegada', 'manutencao' => 'Manutenção'];
 // O que cada função pode fazer no painel
 const DH_PERMISSOES = [
     'taplist' => ['admin', 'barman'],
@@ -28,6 +28,7 @@ const DH_PERMISSOES = [
     'entregas' => ['admin', 'cervejaria'],
     'chegada' => ['admin', 'chegada'],
     'contagem' => ['admin', 'barman'],
+    'manutencao' => ['admin', 'manutencao'],
     'freelancers' => ['admin', 'financeiro'],
     'usuarios' => ['admin'],
     'importar' => ['admin'],
@@ -53,6 +54,7 @@ const DH_ABAS = [
     'contagem' => ['Inventário / Contagem', 'contagem semanal do estoque (barris, bebidas, insumos)'],
     'chegada' => ['Caderno de chegada', 'tela simples para anotar a hora que cada pessoa da escala chega'],
     'entregas' => ['Chope Delivery', 'pedidos de chope a entregar: só nome, data, endereço, o que levar e contato'],
+    'manutencao' => ['Manutenção', 'o que precisa consertar, por setor, e o OK quando for feito'],
     'brassagem' => ['Brassagem', 'tanques e cadernos'],
     'receitas' => ['Receitas', ''],
     'galeria' => ['Galeria', 'fotos do site'],

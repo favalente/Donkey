@@ -1005,3 +1005,13 @@ h3 small { font-weight: 400; color: var(--muted); }
 .gerentes-socios summary { cursor: pointer; color: var(--muted); }
 .dia-gerente { font-size: .8em; font-weight: 600; margin-left: 8px; white-space: nowrap; }
 .caderno-gerente { text-align: center; font-size: 1.15rem; margin: 0 0 12px; }
+.man-lista { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 8px; }
+.man-item { display: flex; gap: 10px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.man-item.urgente { border: 2px solid var(--erro); }
+.man-item.feita { opacity: .8; }
+.man-info { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.man-info span, .man-info small { color: var(--muted); font-size: .9rem; }
+.man-info .man-obs { color: var(--text); }
+.man-botoes { display: flex; gap: 6px; align-items: center; }
+.man-botoes form { margin: 0; }
+.man-botoes .btn-feita { border: 0; border-radius: 999px; padding: 10px 14px; background: var(--ok); color: #fff; font-weight: 700; cursor: pointer; white-space: nowrap; }
