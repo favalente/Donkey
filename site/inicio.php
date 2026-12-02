@@ -35,6 +35,8 @@ foreach ($taplists as $u => $lista) {
 $contagem = array_map('count', $taplists);
 
 $galeria = dh_galeria();
+// Prévia do visual minimalista: só com ?estilo=minimalista (o site oficial não muda)
+$min = ($_GET['estilo'] ?? '') === 'minimalista';
 $cardapio = 'https://xmenu.com.br/pedidos/?loja=20476&camp=XMENU-TESTE';
 
 function ficha(array $c): string
@@ -89,8 +91,14 @@ function detalhe(array $c): string
   <link rel="icon" href="favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <?php if ($min): ?>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <meta name="robots" content="noindex">
+  <?php else: ?>
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <?php endif; ?>
   <link rel="stylesheet" href="assets/css/style.css?v=31">
+  <?php if ($min): ?><link rel="stylesheet" href="assets/css/minimalista.css?v=1"><?php endif; ?>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -106,7 +114,7 @@ function detalhe(array $c): string
   }
   </script>
 </head>
-<body>
+<body<?= $min ? ' class="minimalista"' : '' ?>>
 
   <div class="age-gate" id="age-gate" role="dialog" aria-modal="true" aria-labelledby="age-title" hidden>
     <div class="age-card">
@@ -150,8 +158,15 @@ function detalhe(array $c): string
       <div class="container hero-inner">
         <img class="hero-logo" src="assets/img/logo-donkey-head.png?v=2" alt="Donkey Head Cervejaria" width="400" height="566">
         <div class="hero-texto">
+          <?php if ($min): ?>
+            <p class="eyebrow">Cervejaria artesanal · Fortaleza, CE</p>
+            <h1>Mais cerveja,<br><em>menos arenga.</em></h1>
+            <p class="lead">Cerveja artesanal feita aqui, gastronomia de verdade e muito rock. Aqui, a vida acontece fora da tela.</p>
+            <div class="hero-actions"><a class="btn btn-primary" href="#cervejas">Ver as cervejas</a><a class="btn btn-ghost" href="<?= e($cardapio) ?>" target="_blank" rel="noopener">Cardápio</a></div>
+          <?php else: ?>
           <h1><img src="assets/img/mais-cerveja-menos-arenga.png" alt="Mais cerveja, menos arenga!" width="1003" height="324"></h1>
           <p class="lead">Cerveja artesanal feita aqui, gastronomia de verdade e muito rock. Aqui, a vida acontece fora da tela.</p>
+          <?php endif; ?>
         </div>
       </div>
     </section>
@@ -189,7 +204,7 @@ function detalhe(array $c): string
           <p>Após a boa aceitação do mercado, surgiu mais uma ideia: e se nós produzíssemos localmente, proporcionando uma cerveja extremamente fresca, sem intervenção de mau armazenamento ou transporte?</p>
           <p>Após fazermos um estudo de mercado, percebemos a necessidade de um local que, além de boas cervejas, oferecesse também uma culinária à altura. Então surgiu o desejo de criar uma cervejaria com produção local aliada a uma boa cozinha.</p>
           <p>Nossa cerveja sai do fermentador direto para a câmara fria, o que retarda consideravelmente o seu envelhecimento, garantindo uma maior qualidade. Nosso chef de cozinha, Júnior Sales, possui formação pela Le Cordon Bleu, em Paris, considerada uma das mais renomadas escolas de gastronomia do mundo.</p>
-          <p class="assinatura">Mais cerveja, menos arenga! 🍺</p>
+          <p class="assinatura">Mais cerveja, menos arenga!<?= $min ? '' : ' 🍺' ?></p>
         </div>
         <p class="centro"><button type="button" class="btn btn-ghost fechar-historia">Voltar para o site</button></p>
       </article>
