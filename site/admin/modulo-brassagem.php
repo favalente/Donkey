@@ -562,6 +562,27 @@ function brassagem_tela_tanques(): void
             <?php endforeach; ?>
           </ul>
         </section>
+        <script>
+          // ✓ Lida sem recarregar a página: a lista fica onde estava
+          (function () {
+            var sec = document.querySelector('.alertas-brassagem');
+            sec.querySelectorAll('li form').forEach(function (f) {
+              f.addEventListener('submit', function (ev) {
+                ev.preventDefault();
+                var li = f.closest('li'), bt = f.querySelector('button');
+                bt.disabled = true;
+                fetch(f.action, { method: 'POST', body: new FormData(f), credentials: 'same-origin' }).then(function (r) {
+                  if (!r.ok) throw new Error();
+                  li.remove();
+                  var n = sec.querySelectorAll('li').length, h = sec.querySelector('h2'), badge = document.querySelector('.badge-alerta');
+                  if (!n) { sec.remove(); if (badge) badge.remove(); return; }
+                  h.textContent = '🔔 ' + n + ' notificaç' + (n > 1 ? 'ões' : 'ão') + ' não lida' + (n > 1 ? 's' : '');
+                  if (badge) badge.textContent = '🔔 ' + n;
+                }).catch(function () { f.submit(); });
+              });
+            });
+          })();
+        </script>
       <?php endif; ?>
       <?php if (!$b['tanques']): ?>
         <p class="aviso">Primeiro passo: <a href="./?acao=brassagem-tanques">cadastre os tanques</a> da fábrica. Depois, cada brassagem vira um caderno digital dentro do tanque.</p>
