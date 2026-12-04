@@ -278,7 +278,7 @@ if ($preencher && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['op'] ?? '') 
                     continue;
                 }
                 if (!isset($porId[$cid]) || !in_array((int) $litros, DH_BARRIS_LITROS, true) || (float) $litros != (int) $litros) {
-                    throw new RuntimeException('Escolha o rótulo e o barril (30 ou 50 litros) de cada linha' . ($emComodato ? ' do chope em comodato.' : ' do chope.'));
+                    throw new RuntimeException('Escolha a cerveja e o tamanho do barril (30 ou 50 litros) de cada linha' . ($emComodato ? ' do chope em comodato.' : ' do chope.'));
                 }
                 $f['itens'][] = ['descricao' => $porId[$cid]['nome'], 'cerveja' => $cid, 'litros' => $litros, 'valor_litro' => dh_valor($porId[$cid]['preco_evento']), 'comodato' => $emComodato];
             }
@@ -308,7 +308,7 @@ if ($preencher && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['op'] ?? '') 
             throw new RuntimeException('A devolução não pode ser antes do recebimento.');
         }
         if (!array_filter($f['itens'], fn($it) => !$it['comodato'])) {
-            throw new RuntimeException('Escolha ao menos um rótulo de chope e a litragem.');
+            throw new RuntimeException('Escolha ao menos uma cerveja e o tamanho do barril.');
         }
         if (!in_array($_POST['local'] ?? '', ['fortaleza', 'outra'], true)) {
             throw new RuntimeException('Responda se a entrega é em Fortaleza.');
@@ -459,7 +459,7 @@ $f = $k['campos'] ?? [];
   <meta name="referrer" content="no-referrer">
   <title><?= $preencher ? ($k['tipo'] === 'evento' ? 'Evento corporativo no pub · ' : 'Pedido de chope · ') : ($k && $k['numero'] !== '' ? 'Contrato nº ' . e($k['numero']) . ' · ' : '') ?>Donkey Head Cervejaria</title>
   <link rel="icon" href="../favicon.ico">
-  <link rel="stylesheet" href="contrato.css?v=13">
+  <link rel="stylesheet" href="contrato.css?v=14">
 </head>
 <body>
   <div class="barra no-print">

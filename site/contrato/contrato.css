@@ -121,3 +121,9 @@ p, li { font-size: .95rem; text-align: justify; }
   .linha-chope > label:first-child { grid-column: 1 / -1; }
   .linha-chope .tirar-linha { margin-bottom: 14px; }
 }
+/* Adicionar mais barris: botão grande e bem visível */
+.btn-mais-barril { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; margin: 14px 0 6px; padding: 16px 18px; border: 3px solid #e9a23b; border-radius: 14px; background: #fff4e0; color: #7a4a06; font-family: inherit; font-size: 1.15rem; font-weight: 800; line-height: 1.2; cursor: pointer; box-shadow: 0 3px 0 #d58a1f; transition: transform .1s, box-shadow .1s; }
+.btn-mais-barril span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #e9a23b; color: #fff; font-size: 1.4rem; font-weight: 900; line-height: 1; }
+.btn-mais-barril:active { transform: translateY(2px); box-shadow: 0 1px 0 #d58a1f; }
+.btn-mais-barril:hover { background: #ffe9c2; }
+.mais-barril-dica { margin: 4px 0 18px; text-align: center; font-size: .92rem; color: #7a4a06; }

@@ -6,7 +6,7 @@ if (!isset($k, $f, $cervejas)) {
 }
 $v = fn($n, $padrao = '') => e($_POST[$n] ?? $padrao);
 $opcoes = function (string $sel) use ($cervejas): string {
-    $h = '<option value="">Escolha o rótulo</option>';
+    $h = '<option value="">Escolha a cerveja</option>';
     foreach ($cervejas as $cv) {
         $h .= '<option value="' . e($cv['id']) . '" data-preco="' . e($cv['preco_evento']) . '"' . ($cv['id'] === $sel ? ' selected' : '') . '>'
             . e($cv['nome']) . ($cv['estilo'] !== '' ? ' · ' . e($cv['estilo']) : '') . ' · ' . e(dh_moeda($cv['preco_evento'])) . '/L</option>';
@@ -56,17 +56,18 @@ $baseTravada = $travado ? dh_comodato_chope($f) - min(dh_comodato_chope($f), (fl
       <?php if (dh_comodato_extras($f)): ?><tr><td>Opcionais</td><td><?= e(dh_moeda(dh_comodato_extras_total($f))) ?></td></tr><?php endif; ?>
       <tr><td>Frete (instalação e retirada)</td><td id="t-frete"><?= $freteTravado ? e(dh_moeda($f['frete'])) : '—' ?></td></tr><tr class="total"><td>Valor total</td><td id="t-total">R$ 0,00</td></tr></table>
   <?php else: ?>
-  <?php if (!$cervejas): ?><p class="msg erro">Os rótulos para evento ainda não foram cadastrados. Fale com a Donkey Head Cervejaria.</p><?php endif; ?>
+  <?php if (!$cervejas): ?><p class="msg erro">As cervejas para evento ainda não foram cadastradas. Fale com a Donkey Head Cervejaria.</p><?php endif; ?>
   <div id="linhas-chope">
     <?php foreach ($itens as $n => $it): ?>
       <div class="linha-chope">
-        <label>Rótulo <select name="itens[<?= $n ?>][cerveja]"><?= $opcoes((string) ($it['cerveja'] ?? '')) ?></select></label>
+        <label>Cerveja <select name="itens[<?= $n ?>][cerveja]"><?= $opcoes((string) ($it['cerveja'] ?? '')) ?></select></label>
         <label>Tamanho do barril <?= $barris('itens[' . $n . '][litros]', (string) ($it['litros'] ?? '')) ?></label>
-        <button type="button" class="tirar-linha" aria-label="Remover este rótulo" title="Remover">×</button>
+        <button type="button" class="tirar-linha" aria-label="Remover esta cerveja" title="Remover">×</button>
       </div>
     <?php endforeach; ?>
   </div>
-  <button type="button" class="link" data-mais="linhas-chope" data-nome="itens">+ Adicionar outro rótulo</button>
+  <button type="button" class="btn-mais-barril" data-mais="linhas-chope" data-nome="itens"><span aria-hidden="true">＋</span> Adicionar mais barris</button>
+  <p class="mais-barril-dica">Quer mais de um barril ou outra cerveja? Toque no botão acima e escolha de novo.</p>
 
   <div class="caixa-comodato">
     <label class="check"><input type="checkbox" id="quer-comodato" <?= $comodato ? 'checked' : '' ?>> <strong>Chope em comodato?</strong></label>
@@ -76,13 +77,13 @@ $baseTravada = $travado ? dh_comodato_chope($f) - min(dh_comodato_chope($f), (fl
       <div id="linhas-comodato">
         <?php foreach ($comodato ?: [['cerveja' => '', 'litros' => '']] as $n => $it): ?>
           <div class="linha-chope">
-            <label>Rótulo <select name="comodato[<?= $n ?>][cerveja]"><?= $opcoes((string) ($it['cerveja'] ?? '')) ?></select></label>
+            <label>Cerveja <select name="comodato[<?= $n ?>][cerveja]"><?= $opcoes((string) ($it['cerveja'] ?? '')) ?></select></label>
             <label>Tamanho do barril <?= $barris('comodato[' . $n . '][litros]', (string) ($it['litros'] ?? '')) ?></label>
-            <button type="button" class="tirar-linha" aria-label="Remover este rótulo" title="Remover">×</button>
+            <button type="button" class="tirar-linha" aria-label="Remover esta cerveja" title="Remover">×</button>
           </div>
         <?php endforeach; ?>
       </div>
-      <button type="button" class="link" data-mais="linhas-comodato" data-nome="comodato">+ Adicionar outro rótulo em comodato</button>
+      <button type="button" class="btn-mais-barril" data-mais="linhas-comodato" data-nome="comodato"><span aria-hidden="true">＋</span> Adicionar mais barris em comodato</button>
     </div>
   </div>
 
