@@ -1020,3 +1020,7 @@ h3 small { font-weight: 400; color: var(--muted); }
 .man-item.st-andamento .man-status { background: #fdf0d9; }
 .man-item.st-finalizado .man-status { background: var(--verde-bg); }
 @media (max-width: 560px) { .man-item { flex-wrap: wrap; } .man-botoes { width: 100%; justify-content: flex-end; } }
+.man-foto { flex: none; display: block; width: 76px; height: 76px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.man-foto img { width: 100%; height: 100%; object-fit: cover; }
+.man-dias { justify-self: start; font-style: normal; font-size: .8rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--cinza-bg); color: var(--text); }
+.man-dias.atrasado { background: var(--vermelho-bg); color: var(--vermelho-txt); }

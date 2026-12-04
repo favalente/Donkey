@@ -10,6 +10,21 @@ function manutencao_acao(string $acao): bool
             exigir('manutencao');
             return true;
 
+        case 'manutencao-foto':
+            exigir('manutencao');
+            $m = dh_manutencao();
+            $i = dh_manutencao_indice($m, (string) ($_GET['id'] ?? ''));
+            $f = $i !== null ? dh_manutencao_foto_caminho((string) ($m['itens'][$i]['foto'] ?? '')) : null;
+            if (!$f) {
+                http_response_code(404);
+                exit('Foto não encontrada.');
+            }
+            header('Content-Type: image/jpeg');
+            header('Content-Length: ' . filesize($f));
+            header('Cache-Control: private, max-age=86400');
+            readfile($f);
+            exit;
+
         case 'manutencao-salvar':
             exigir_post();
             exigir('manutencao');
@@ -24,6 +39,16 @@ function manutencao_acao(string $acao): bool
             $dados = ['titulo' => $titulo, 'setor' => $setor, 'obs' => mb_substr(trim(str_replace("\r", '', (string) ($_POST['obs'] ?? ''))), 0, 1000),
                 'prioridade' => isset(DH_MANUTENCAO_PRIORIDADES[$_POST['prioridade'] ?? '']) ? $_POST['prioridade'] : 'normal'];
             $i = $id !== '' ? dh_manutencao_indice($m, $id) : null;
+            // Foto do chamado (nova troca a anterior; "tirar a foto" apaga)
+            $fotoAntiga = $i !== null ? (string) ($m['itens'][$i]['foto'] ?? '') : '';
+            if (($_FILES['foto']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                $dados['foto'] = dh_manutencao_foto_salvar($id !== '' ? $id : 'm', $_FILES['foto']);
+            } elseif (!empty($_POST['tirar_foto'])) {
+                $dados['foto'] = '';
+            }
+            if (isset($dados['foto']) && $fotoAntiga !== '' && ($f = dh_manutencao_foto_caminho($fotoAntiga))) {
+                @unlink($f);
+            }
             if ($i === null) {
                 $m['itens'][] = $dados + ['id' => dh_id_novo('m'), 'feita' => false, 'criado_por' => $usuario['nome'], 'criado_login' => $usuario['login'], 'criado_em' => date('Y-m-d H:i:s')];
                 dh_manutencao_salvar($m);
@@ -67,6 +92,9 @@ function manutencao_acao(string $acao): bool
             $m = dh_manutencao();
             $i = dh_manutencao_indice($m, (string) ($_POST['id'] ?? ''));
             if ($i !== null) {
+                if ($f = dh_manutencao_foto_caminho((string) ($m['itens'][$i]['foto'] ?? ''))) {
+                    @unlink($f);
+                }
                 array_splice($m['itens'], $i, 1);
                 dh_manutencao_salvar($m);
             }
@@ -112,16 +140,19 @@ function manutencao_tela(string $tela): bool
       <ul class="man-lista">
         <?php foreach ($lista as $x): $st = dh_manutencao_status($x); ?>
           <li class="man-item<?= $x['prioridade'] === 'urgente' && !$feitas ? ' urgente' : '' ?><?= $feitas ? ' feita' : '' ?> st-<?= $st ?>">
+            <?php if (!empty($x['foto'])): ?><a class="man-foto" href="./?acao=manutencao-foto&amp;id=<?= e($x['id']) ?>" target="_blank" rel="noopener"><img src="./?acao=manutencao-foto&amp;id=<?= e($x['id']) ?>" alt="Foto do chamado" loading="lazy"></a><?php endif; ?>
             <div class="man-info">
+              <?php $dias = dh_manutencao_dias($x); ?>
+              <em class="man-dias<?= !$feitas && $dias >= 7 ? ' atrasado' : '' ?>"><?= $feitas ? 'Levou ' . ($dias ? $dias . ' dia' . ($dias > 1 ? 's' : '') : 'menos de 1 dia') : ($dias ? '⏱ ' . $dias . ' dia' . ($dias > 1 ? 's' : '') . ' aguardando' : '⏱ aberto hoje') ?></em>
               <strong><?= e($x['titulo']) ?></strong>
               <span><?= $x['setor'] !== '' ? '📍 ' . e($x['setor']) : 'Sem setor' ?><?= $x['prioridade'] === 'urgente' && !$feitas ? ' · <b>🔴 urgente</b>' : '' ?></span>
               <?php if ($x['obs'] !== ''): ?><small class="man-obs"><?= nl2br(e($x['obs'])) ?></small><?php endif; ?>
-              <small><?= $feitas ? '✅ Finalizada em ' . e(date('d/m/Y H:i', strtotime($x['feita_em']))) . ' por ' . e($x['feita_por']) : 'Pedida em ' . e(date('d/m/Y', strtotime($x['criado_em']))) . ' por ' . e($x['criado_por']) . ($st === 'andamento' && !empty($x['andamento_em']) ? ' · 🔧 em andamento desde ' . e(date('d/m', strtotime($x['andamento_em']))) . ' (' . e($x['andamento_por']) . ')' : '') ?></small>
+              <small><?= $feitas ? 'Aberto em ' . e(date('d/m/Y', strtotime($x['criado_em']))) . ' · ✅ finalizado em ' . e(date('d/m/Y H:i', strtotime($x['feita_em']))) . ' por ' . e($x['feita_por']) : 'Aberto em ' . e(date('d/m/Y', strtotime($x['criado_em']))) . ' por ' . e($x['criado_por']) . ($st === 'andamento' && !empty($x['andamento_em']) ? ' · 🔧 em andamento desde ' . e(date('d/m', strtotime($x['andamento_em']))) . ' (' . e($x['andamento_por']) . ')' : '') ?></small>
             </div>
             <div class="man-botoes">
               <form method="post" action="./?acao=manutencao-status"><?= $csrf ?><input type="hidden" name="id" value="<?= e($x['id']) ?>">
                 <select name="status" class="man-status" aria-label="Situação" onchange="this.form.submit()"><?php foreach (DH_MANUTENCAO_STATUS as $k => $rot): ?><option value="<?= $k ?>" <?= $st === $k ? 'selected' : '' ?>><?= e($rot) ?></option><?php endforeach; ?></select></form>
-              <button type="button" class="btn-acao" data-man-editar="<?= e(json_encode(array_intersect_key($x, array_flip(['id', 'titulo', 'setor', 'obs', 'prioridade'])), JSON_UNESCAPED_UNICODE)) ?>" aria-label="Editar">✏️</button>
+              <button type="button" class="btn-acao" data-man-editar="<?= e(json_encode(array_intersect_key($x, array_flip(['id', 'titulo', 'setor', 'obs', 'prioridade'])) + ['tem_foto' => !empty($x['foto'])], JSON_UNESCAPED_UNICODE)) ?>" aria-label="Editar">✏️</button>
             </div>
           </li>
         <?php endforeach; ?>
@@ -129,13 +160,15 @@ function manutencao_tela(string $tela): bool
 
       <datalist id="man-setores"><?php foreach ($todosSetores as $s): ?><option value="<?= e($s) ?>"><?php endforeach; ?></datalist>
       <dialog class="dup-modal" id="man-dialogo">
-        <form method="post" action="./?acao=manutencao-salvar" class="form-cerveja">
+        <form method="post" action="./?acao=manutencao-salvar" class="form-cerveja" enctype="multipart/form-data">
           <div class="dup-topo"><div><strong id="man-titulo-dialogo">+ Nova manutenção</strong></div><button type="button" class="dup-fechar" aria-label="Fechar" onclick="this.closest('dialog').close()">×</button></div>
           <?= $csrf ?><input type="hidden" name="id">
           <label>Manutenção <input name="titulo" required maxlength="160" placeholder="Ex.: trocar a lâmpada do letreiro"></label>
           <label>Setor <input name="setor" list="man-setores" maxlength="60" placeholder="Ex.: Rooftop" autocomplete="off"></label>
           <label>Prioridade <select name="prioridade"><?php foreach (DH_MANUTENCAO_PRIORIDADES as $k => $rot): ?><option value="<?= $k ?>"><?= e($rot) ?></option><?php endforeach; ?></select></label>
           <label>Observação <small>(opcional)</small><textarea name="obs" rows="3" maxlength="1000"></textarea></label>
+          <label>📷 Foto do problema <small>(opcional)</small><input type="file" name="foto" accept="image/*"></label>
+          <label class="check" id="man-tirar-foto" hidden><input type="checkbox" name="tirar_foto" value="1"> Tirar a foto que já está no chamado</label>
           <div class="barra-salvar"><button class="btn primario largo">Salvar</button></div>
         </form>
         <form method="post" action="./?acao=manutencao-excluir" class="excluir" id="man-excluir" hidden onsubmit="return confirm('Apagar esta manutenção?');"><?= $csrf ?><input type="hidden" name="id"><button class="btn perigo">Apagar</button></form>
@@ -148,6 +181,8 @@ function manutencao_tela(string $tela): bool
           f.elements['obs'].value = x ? x.obs : ''; f.elements['prioridade'].value = x ? x.prioridade : 'normal';
           document.getElementById('man-titulo-dialogo').textContent = x ? '✏️ Editar manutenção' : '+ Nova manutenção';
           ex.hidden = !x; ex.elements['id'].value = x ? x.id : '';
+          f.elements['foto'].value = ''; f.elements['tirar_foto'].checked = false;
+          document.getElementById('man-tirar-foto').hidden = !(x && x.tem_foto);
           d.showModal(); f.elements['titulo'].focus();
         }
         document.querySelector('[data-man-nova]').addEventListener('click', function () { abrir(null); });
