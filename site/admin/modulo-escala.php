@@ -819,7 +819,7 @@ function escala_tela_freelancers(): void
       <h1>Freelancers</h1>
       <?php escala_nav_semana('freelancers', $segunda); ?>
       <?php $foraDoDia = []; foreach ($linhas as $l) { foreach ($l['itens'] as $it) { if (!empty($it['sem_diaria'])) { $foraDoDia[] = $l['pessoa']['nome'] . ' (' . $it['funcao'] . ', ' . escala_dia_nome($it['dia'], true) . ')'; } } } ?>
-      <?php if ($foraDoDia): ?><p class="aviso">Sem diária para o dia: <?= e(implode('; ', $foraDoDia)) ?>. Confira a função ou a <a href="./?acao=escala-funcoes">diária desse dia da semana</a>.</p><?php endif; ?>
+      <?php if ($foraDoDia): ?><p class="aviso">⚠ Sem diária para o dia (sai R$ 0,00): <?= e(implode('; ', $foraDoDia)) ?>. Confira a função ou a <a href="./?acao=escala-funcoes">diária desse dia da semana</a>.</p><?php endif; ?>
       <?php if ($semDiaria): ?><p class="aviso">Sem diária cadastrada: <?= e(implode(', ', array_column($semDiaria, 'nome'))) ?>. <a href="./?acao=escala-funcoes">Cadastrar as diárias</a>.</p><?php endif; ?>
       <div class="grade-metricas tres receita-metricas">
         <div class="cartao-metrica"><span>A pagar na segunda</span><strong><?= e(dh_moeda($total)) ?></strong><small><?= $paga ?><?= ($cx = array_sum(array_column($linhas, 'caixa'))) > 0 ? ' · ' . e(dh_moeda($cx)) . ' já saiu do caixa' : '' ?></small></div>
@@ -836,7 +836,7 @@ function escala_tela_freelancers(): void
               <table class="tabela-receita">
                 <?php foreach ($l['itens'] as $it): ?>
                   <tr><td><?= e(escala_dia_nome($it['dia'], true)) ?> · <?= e($it['funcao']) ?> <small><?= e($it['entrada']) ?>–<?= e($it['saida']) ?></small><?= $it['motivo'] !== '' ? '<br><small>' . e($it['motivo']) . '</small>' : '' ?></td>
-                    <td><?= $it['dispensado'] ? '<b style="color:var(--erro)">chegou ' . e($it['chegada']) . ', voltou para casa</b>' : ($it['falta'] ? '<b style="color:var(--erro)">falta</b>' : e(dh_moeda($it['diaria'])) . ($it['desconto_atraso'] > 0 ? '<br><small>chegou ' . e($it['chegada']) . ' · −' . e(dh_moeda($it['desconto_atraso'])) . '</small>' : '')) ?></td><td><?= $it['ajuste'] != 0 ? ($it['ajuste'] > 0 ? '+' : '−') . e(dh_moeda(abs($it['ajuste']))) : '' ?><?= $it['pago_caixa'] > 0 ? '<br><small>pago no caixa −' . e(dh_moeda($it['pago_caixa'])) . '</small>' : '' ?></td></tr>
+                    <td><?= $it['dispensado'] ? '<b style="color:var(--erro)">chegou ' . e($it['chegada']) . ', voltou para casa</b>' : ($it['falta'] ? '<b style="color:var(--erro)">falta</b>' : (!empty($it['sem_diaria']) ? '<a href="./?acao=escala-funcoes" style="color:var(--erro);font-weight:700">⚠ sem diária para ' . e(mb_strtolower(escala_dia_nome($it['dia'], true))) . ': cadastre em Funções</a>' : e(dh_moeda($it['diaria']))) . ($it['desconto_atraso'] > 0 ? '<br><small>chegou ' . e($it['chegada']) . ' · −' . e(dh_moeda($it['desconto_atraso'])) . '</small>' : '')) ?></td><td><?= $it['ajuste'] != 0 ? ($it['ajuste'] > 0 ? '+' : '−') . e(dh_moeda(abs($it['ajuste']))) : '' ?><?= $it['pago_caixa'] > 0 ? '<br><small>pago no caixa −' . e(dh_moeda($it['pago_caixa'])) . '</small>' : '' ?></td></tr>
                 <?php endforeach; ?>
               </table>
               <?php if ($pg && abs($pg['valor'] - $l['total']) > 0.005): ?><p class="aviso">A escala mudou depois do pagamento: foi pago <?= e(dh_moeda($pg['valor'])) ?>, agora soma <?= e(dh_moeda($l['total'])) ?>.</p><?php endif; ?>
