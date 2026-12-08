@@ -588,7 +588,8 @@ function escala_tela_semana(): void
               g.fillStyle = '#d2c3b0'; g.font = fonte(600, 34); g.textAlign = 'right'; g.fillText(l.entrada + ' – ' + l.saida, W - pad, meio); g.textAlign = 'left';
             });
             g.fillStyle = '#8a7a68'; g.font = fonte(600, 28);
-            g.fillText('Donkey Head Cervejaria · ' + n + ' pessoa' + (n === 1 ? '' : 's') + ' na escala', pad, H - 60);
+            var ok = d.linhas.filter(function (l) { return l.nome; }).length, vagas = n - ok;
+            g.fillText('Donkey Head Cervejaria · ' + ok + ' pessoa' + (ok === 1 ? '' : 's') + ' na escala' + (vagas ? ' · ' + vagas + ' vaga' + (vagas === 1 ? '' : 's') + ' em aberto' : ''), pad, H - 60);
             return c;
           }
           document.querySelectorAll('.btn-imagem-escala').forEach(function (b) {
@@ -650,7 +651,7 @@ function escala_texto_dia(array $e, string $dia): string
 {
     $t = '*Escala · ' . escala_dia_nome($dia) . "*\n";
     foreach (escala_dados_imagem($e, $dia)['linhas'] as $l) {
-        $t .= $l['funcao'] . ' – ' . $l['nome'] . ($l['radio'] ? ' 📻' : '') . ' · ' . $l['entrada'] . '–' . $l['saida'] . "\n";
+        $t .= $l['funcao'] . ' – ' . ($l['nome'] !== '' ? $l['nome'] : '__________') . ($l['radio'] ? ' 📻' : '') . ' · ' . $l['entrada'] . '–' . $l['saida'] . "\n";
     }
     return $t;
 }
@@ -660,11 +661,12 @@ function escala_dados_imagem(array $e, string $dia): array
 {
     $linhas = [];
     foreach ($e['dias'][$dia]['posicoes'] ?? [] as $p) {
+        // Vaga sem nome também sai (com o nome em branco), para mostrar o que falta preencher
         $pe = dh_escala_pessoa($e, $p['pessoa'] ?? '');
-        if (!$pe) {
+        if (!$pe && ($p['funcao'] ?? '') === '') {
             continue;
         }
-        $linhas[] = ['funcao' => dh_escala_funcao($e, $p['funcao'])['nome'] ?? '', 'nome' => $pe['nome'], 'entrada' => $p['entrada'], 'saida' => $p['saida'], 'radio' => !empty($p['radio'])];
+        $linhas[] = ['funcao' => dh_escala_funcao($e, $p['funcao'])['nome'] ?? '', 'nome' => $pe['nome'] ?? '', 'entrada' => $p['entrada'], 'saida' => $p['saida'], 'radio' => !empty($p['radio'])];
     }
     return ['dia' => DH_DIAS_SEMANA_ESCALA[(int) date('N', strtotime($dia))], 'data' => date('d/m', strtotime($dia)), 'especial' => !empty($e['dias'][$dia]['especial']),
         'arquivo' => 'escala-' . $dia . '.png', 'linhas' => $linhas];
