@@ -51,6 +51,18 @@ if ($i !== null && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $b['instagram'] = dh_instagram($insta);
             $b['pix'] = mb_substr(trim((string) ($_POST['pix'] ?? '')), 0, 140);
             $b['pix_nome'] = mb_substr(trim((string) ($_POST['pix_nome'] ?? '')), 0, 80);
+            // Setlist: colado no campo de texto e/ou arquivo
+            $b['setlist'] = mb_substr(trim(str_replace("\r", '', (string) ($_POST['setlist'] ?? ''))), 0, 6000);
+            if (($_FILES['setlist_arquivo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                $novo = dh_banda_setlist_salvar($_FILES['setlist_arquivo'], $b['id']);
+                if ($f = dh_banda_setlist_caminho($b['setlist_arquivo'] ?? null)) {
+                    @unlink($f);
+                }
+                $b['setlist_arquivo'] = $novo;
+            } elseif (!empty($_POST['tirar_setlist']) && ($f = dh_banda_setlist_caminho($b['setlist_arquivo'] ?? null))) {
+                @unlink($f);
+                unset($b['setlist_arquivo']);
+            }
             // Cada foto é salva por si: uma com problema não derruba as outras
             $enviadas = 0;
             $problemas = [];
@@ -71,6 +83,9 @@ if ($i !== null && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
             $msg = $enviadas ? "Pronto! $enviadas " . ($enviadas > 1 ? 'fotos enviadas' : 'foto enviada') . '.' : 'Dados salvos.';
+            if (isset($novo)) {
+                $msg .= ' Setlist recebido.';
+            }
             if ($problemas) {
                 $msg .= ' Atenção: ' . implode(' ', array_unique($problemas));
             }
@@ -93,6 +108,10 @@ if ($i === null) {
     http_response_code(404);
 }
 $b = $i !== null ? $a['bandas'][$i] : null;
+// A banda pode abrir o setlist que enviou
+if ($b && isset($_GET['setlist'])) {
+    dh_banda_setlist_mostrar($b['setlist_arquivo'] ?? null);
+}
 $csrf = '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf']) . '">';
 ?>
 <!doctype html>
@@ -115,6 +134,8 @@ $csrf = '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf']) . '">'
     .moldura-dica { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); background: rgba(0, 0, 0, .7); color: #fff; font-size: .85rem; font-weight: 600; padding: 4px 12px; border-radius: 999px; pointer-events: none; }
     .form-foco { margin: 12px 0 0; }
     .pg-banda label { display: block; font-weight: 600; margin-bottom: 18px; }
+    .pg-banda textarea { display: block; width: 100%; margin-top: 6px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: #0f0b08; color: var(--text); font: inherit; }
+    .setlist-atual { margin: 4px 0 10px; }
     .pg-banda input[type=text], .pg-banda input[type=file] { display: block; width: 100%; margin-top: 6px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: #0f0b08; color: var(--text); font: inherit; }
     .pg-banda small { color: var(--muted); font-weight: 400; }
     .pg-banda .msg { padding: 14px 16px; border-radius: 12px; margin-bottom: 20px; font-weight: 600; }
@@ -151,7 +172,7 @@ $csrf = '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf']) . '">'
       <?php else: ?>
         <p class="eyebrow">Área da banda</p>
         <h1 class="titulo-pagina"><?= e($b['nome']) ?></h1>
-        <p>Envie as fotos da banda e confira o Instagram: é o que aparece na agenda de shows da Donkey Head Cervejaria. Mande fotos em boa qualidade, a original é guardada para o nosso designer. Informe também a chave Pix para o pagamento do cachê (só a nossa equipe financeira vê).</p>
+        <p>Envie as fotos da banda e confira o Instagram: é o que aparece na agenda de shows da Donkey Head Cervejaria. Mande fotos em boa qualidade, a original é guardada para o nosso designer. Informe também a chave Pix para o pagamento do cachê (só a nossa equipe financeira vê) e mande o setlist do show.</p>
         <?php if ($aviso): ?><p class="msg ok"><?= e($aviso) ?></p><?php endif; ?>
         <?php if ($erro): ?><p class="msg erro"><?= e($erro) ?></p><?php endif; ?>
 
@@ -167,6 +188,19 @@ $csrf = '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf']) . '">'
             </label>
             <label>Nome de quem recebe <small>(como aparece no banco)</small>
               <input type="text" name="pix_nome" value="<?= e($b['pix_nome'] ?? '') ?>" maxlength="80">
+            </label>
+          </fieldset>
+          <fieldset class="pix">
+            <legend>🎸 Setlist</legend>
+            <label>Cole aqui o setlist <small>(uma música por linha)</small>
+              <textarea name="setlist" rows="8" maxlength="6000" placeholder="1. Tempo Perdido&#10;2. Pro Dia Nascer Feliz&#10;3. ..."><?= e($b['setlist'] ?? '') ?></textarea>
+            </label>
+            <?php if (!empty($b['setlist_arquivo'])): ?>
+              <p class="setlist-atual">📎 Arquivo enviado: <a href="./?t=<?= e($token) ?>&amp;setlist=1" target="_blank" rel="noopener"><?= e($b['setlist_arquivo']['nome']) ?></a> <small>(<?= e(date('d/m/Y', strtotime($b['setlist_arquivo']['em']))) ?>)</small></p>
+              <label class="check"><input type="checkbox" name="tirar_setlist" value="1"> Tirar este arquivo</label>
+            <?php endif; ?>
+            <label>Ou anexe o arquivo do setlist <small>(PDF, foto, Word ou texto)</small>
+              <input type="file" name="setlist_arquivo" accept="application/pdf,image/*,.doc,.docx,.txt,text/plain">
             </label>
           </fieldset>
           <label>Adicionar fotos <small>(pode escolher várias; JPG, PNG ou WEBP, até <?= e(ini_get('upload_max_filesize')) ?> cada)</small>

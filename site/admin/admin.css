@@ -1024,3 +1024,6 @@ h3 small { font-weight: 400; color: var(--muted); }
 .man-foto img { width: 100%; height: 100%; object-fit: cover; }
 .man-dias { justify-self: start; font-style: normal; font-size: .8rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--cinza-bg); color: var(--text); }
 .man-dias.atrasado { background: var(--vermelho-bg); color: var(--vermelho-txt); }
+.cal-menu-setlist { margin: 6px 0; }
+.cal-menu-setlist summary { cursor: pointer; font-weight: 700; }
+.cal-menu-setlist pre { white-space: pre-wrap; font: inherit; font-size: .9rem; margin: 6px 0; max-height: 220px; overflow: auto; padding: 8px 10px; border-radius: 10px; background: var(--caixa); }

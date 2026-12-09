@@ -585,6 +585,7 @@ function agenda_acao(string $acao): bool
             $b['instagram'] = dh_instagram((string) ($_POST['instagram'] ?? ''));
             $b['contato'] = mb_substr(trim((string) ($_POST['contato'] ?? '')), 0, 120);
             $b['obs'] = mb_substr(trim((string) ($_POST['obs'] ?? '')), 0, 1000);
+            $b['setlist'] = mb_substr(trim(str_replace("\r", '', (string) ($_POST['setlist'] ?? ''))), 0, 6000);
             if (pode('valores')) {
                 $b['pix'] = mb_substr(trim((string) ($_POST['pix'] ?? '')), 0, 140);
                 $b['pix_nome'] = mb_substr(trim((string) ($_POST['pix_nome'] ?? '')), 0, 80);
@@ -620,6 +621,13 @@ function agenda_acao(string $acao): bool
             $a['bandas'][$i]['fotos'] = $fotos;
             dh_agenda_salvar($a);
             ir('./?acao=banda&id=' . $a['bandas'][$i]['id'] . '#fotos', 'Fotos atualizadas.');
+
+        case 'banda-setlist':
+            // Arquivo do setlist que a banda enviou (fica em dados/, fora da parte pública)
+            exigir('bandas');
+            $a = dh_agenda();
+            $i = dh_buscar_banda($a, (string) ($_GET['id'] ?? ''));
+            dh_banda_setlist_mostrar($i !== null ? ($a['bandas'][$i]['setlist_arquivo'] ?? null) : null);
 
         case 'banda-foco':
             // Enquadramento da foto principal na agenda do site (posição em %)
@@ -1000,7 +1008,7 @@ function agenda_calendario(array $a, string $mes, string $un, bool $escolher, st
                 <button type="button" class="cal-show u-<?= e($s['unidade']) ?> st-<?= e($s['status']) ?>" data-show="<?= e($s['id']) ?>"
                   data-info="<?= e(json_encode(['banda' => $b['nome'] ?? '—', 'tributo' => $s['tributo'], 'quando' => dh_data_curta($s['data']) . ' · ' . $s['hora'] . ' · ' . DH_UNIDADES[$s['unidade']], 'situacao' => DH_STATUS_SHOW[$s['status']] ?? '', 'status' => $s['status'],
                     'banda_id' => $s['banda_id'], 'instagram' => $b['instagram'] ?? '', 'tributos_banda' => implode(' / ', $b['tributos'] ?? []), 'sem_pasta' => dh_banda_sem_pasta($b), 'fotos' => count($b['fotos'] ?? []), 'drive' => $b['drive'][0] ?? '',
-                    'foto' => !empty($b['fotos']) ? '../' . str_replace('media-', 'mini-', dh_banda_foto($b)) : '']
+                    'foto' => !empty($b['fotos']) ? '../' . str_replace('media-', 'mini-', dh_banda_foto($b)) : '', 'setlist' => trim((string) ($b['setlist'] ?? '')), 'setlist_arq' => !empty($b['setlist_arquivo'])]
                     + (pode('valores') ? ['pix' => $b['pix'] ?? '', 'pix_nome' => $b['pix_nome'] ?? '', 'cache' => dh_moeda($s['cache'])] : []), JSON_UNESCAPED_UNICODE)) ?>"><?php if ($s['status'] === 'pago'): ?><span class="flag-pago" title="Pago">✓</span><?php endif; ?><?= e(dh_banda_nome_curto($b['nome'] ?? '—')) ?></button>
               <?php endforeach; ?>
             </div>
@@ -1013,6 +1021,7 @@ function agenda_calendario(array $a, string $mes, string $un, bool $escolher, st
         <div class="cal-copiar"><h3 class="cal-menu-banda"></h3><button type="button" class="btn-copiar" data-copiar=".cal-menu-banda" title="Copiar o nome da banda">📋 Copiar</button></div>
         <div class="cal-copiar"><p class="cal-menu-tributo"></p><button type="button" class="btn-copiar" data-copiar=".cal-menu-tributo" title="Copiar o tributo">📋 Copiar</button></div>
         <p class="cal-menu-insta"></p>
+        <details class="cal-menu-setlist" hidden><summary>🎸 Setlist</summary><pre></pre><a target="_blank" rel="noopener" hidden>📎 Abrir o arquivo do setlist</a></details>
         <p class="cal-menu-situacao"></p>
         <div class="cal-menu-imagem">
           <img alt="" width="64" height="64" hidden>
@@ -1086,6 +1095,10 @@ function agenda_calendario(array $a, string $mes, string $un, bool $escolher, st
               link('banda', './?acao=banda&id=' + encodeURIComponent(i.banda_id));
               if (!editar) menu.querySelector('.cal-menu-tributo').textContent = i.tributo || i.tributos_banda || 'Sem tributo cadastrado';
               menu.querySelector('.cal-menu-insta').textContent = !editar && i.instagram ? '@' + i.instagram : '';
+              var sl = menu.querySelector('.cal-menu-setlist');
+              sl.hidden = !i.setlist && !i.setlist_arq; sl.open = false;
+              sl.querySelector('pre').textContent = i.setlist || ''; sl.querySelector('pre').hidden = !i.setlist;
+              var sla = sl.querySelector('a'); sla.hidden = !i.setlist_arq; sla.href = './?acao=banda-setlist&id=' + encodeURIComponent(i.banda_id);
               var pago = menu.querySelector('.cal-menu-pago');
               if (pago) {
                 pago.querySelector('[name=id]').value = bt.dataset.show;
@@ -1639,6 +1652,8 @@ function agenda_tela_banda(): void
           <label>Contato <input name="contato" value="<?= e($b['contato']) ?>" placeholder="Nome e telefone" maxlength="120"></label>
         </div>
         <label>Observações internas <textarea name="obs" rows="2" maxlength="1000"><?= e($b['obs']) ?></textarea></label>
+        <label>🎸 Setlist <small>(a banda pode colar ou anexar pelo link dela)</small><textarea name="setlist" rows="5" maxlength="6000"><?= e($b['setlist'] ?? '') ?></textarea></label>
+        <?php if (!empty($b['setlist_arquivo'])): ?><p class="dica">📎 Setlist anexado pela banda: <a href="./?acao=banda-setlist&amp;id=<?= e(rawurlencode($b['id'])) ?>" target="_blank" rel="noopener"><?= e($b['setlist_arquivo']['nome']) ?></a> (<?= e(date('d/m/Y', strtotime($b['setlist_arquivo']['em']))) ?>)</p><?php endif; ?>
         <label>Adicionar fotos <small>(várias de uma vez; a original é guardada sem perder qualidade, limite do servidor: <?= e(ini_get('upload_max_filesize')) ?> por foto)</small>
           <input type="file" name="fotos[]" accept="image/jpeg,image/png,image/webp" multiple>
         </label>
@@ -1647,12 +1662,12 @@ function agenda_tela_banda(): void
 
       <?php if ($b['id']): $linkBanda = !empty($b['token']) ? dh_url_site() . 'banda/?t=' . $b['token'] : ''; ?>
         <h2 id="link">Link para a banda</h2>
-        <p class="dica">A banda abre o link no celular e atualiza só as fotos, o Instagram e a chave Pix, sem precisar de senha. Ninguém mais vê os outros dados.<?php if (!empty($b['atualizado_pela_banda'])): ?> <strong>Última atualização feita pela banda: <?= e(date('d/m/Y H:i', strtotime($b['atualizado_pela_banda']))) ?>.</strong><?php endif; ?></p>
+        <p class="dica">A banda abre o link no celular e atualiza só as fotos, o setlist, o Instagram e a chave Pix, sem precisar de senha. Ninguém mais vê os outros dados.<?php if (!empty($b['atualizado_pela_banda'])): ?> <strong>Última atualização feita pela banda: <?= e(date('d/m/Y H:i', strtotime($b['atualizado_pela_banda']))) ?>.</strong><?php endif; ?></p>
         <?php if ($linkBanda): ?>
           <input class="link-banda" value="<?= e($linkBanda) ?>" readonly onclick="this.select()">
           <p class="botoes-link">
             <button type="button" class="btn secundario" onclick="navigator.clipboard.writeText('<?= e($linkBanda) ?>').then(function(){ alert('Link copiado!'); })">Copiar link</button>
-            <a class="btn secundario" target="_blank" rel="noopener" href="https://wa.me/?text=<?= e(rawurlencode("Olá, " . $b['nome'] . ", aqui é a Donkey Head Cervejaria.\n\nAcesse este link para enviar/atualizar as fotos, o Instagram e os dados bancários:\n" . $linkBanda)) ?>">Enviar pelo WhatsApp</a>
+            <a class="btn secundario" target="_blank" rel="noopener" href="https://wa.me/?text=<?= e(rawurlencode("Olá, " . $b['nome'] . ", aqui é a Donkey Head Cervejaria.\n\nAcesse este link para enviar/atualizar as fotos, o setlist, o Instagram e os dados bancários:\n" . $linkBanda)) ?>">Enviar pelo WhatsApp</a>
           </p>
         <?php endif; ?>
         <form method="post" action="./?acao=banda-link"<?= $linkBanda ? ' onsubmit="return confirm(\'Criar um link novo? O link enviado antes para a banda deixa de funcionar.\');"' : '' ?>>

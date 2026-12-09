@@ -635,3 +635,56 @@ function dh_ics_eventos(string $ics): array
     usort($eventos, fn($x, $y) => strcmp($x['data'] . $x['hora'], $y['data'] . $y['hora']));
     return $eventos;
 }
+
+// ---- Setlist da banda: texto colado e/ou arquivo (PDF, foto, Word, texto), guardado em dados/ ----
+const DH_DIR_SETLISTS = DH_RAIZ . '/dados/setlists';
+const DH_SETLIST_TIPOS = ['application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/heic' => 'heic', 'image/heif' => 'heif',
+    'text/plain' => 'txt', 'application/msword' => 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx', 'application/zip' => 'docx'];
+
+function dh_banda_setlist_salvar(array $arq, string $bandaId): array
+{
+    if (($arq['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($arq['tmp_name']) || filesize($arq['tmp_name']) > 15 * 1024 * 1024) {
+        throw new RuntimeException('Não foi possível receber o setlist (máximo 15 MB).');
+    }
+    $tipo = (string) (new finfo(FILEINFO_MIME_TYPE))->file($arq['tmp_name']);
+    $ext = DH_SETLIST_TIPOS[$tipo] ?? null;
+    if ($tipo === 'application/zip' && strtolower(pathinfo((string) $arq['name'], PATHINFO_EXTENSION)) !== 'docx') {
+        $ext = null;
+    }
+    if (!$ext) {
+        throw new RuntimeException('O setlist precisa ser PDF, foto (JPG, PNG), Word ou texto. Ou cole a lista no campo de texto.');
+    }
+    if (!is_dir(DH_DIR_SETLISTS) && !@mkdir(DH_DIR_SETLISTS, 0755, true)) {
+        throw new RuntimeException('Não foi possível guardar o setlist agora.');
+    }
+    $nome = preg_replace('/[^a-z0-9]/', '', strtolower($bandaId)) . '-' . bin2hex(random_bytes(4)) . '.' . $ext;
+    if (!move_uploaded_file($arq['tmp_name'], DH_DIR_SETLISTS . '/' . $nome)) {
+        throw new RuntimeException('Não foi possível guardar o setlist agora. Tente de novo.');
+    }
+    return ['arquivo' => $nome, 'nome' => mb_substr(basename((string) $arq['name']), 0, 120), 'tipo' => $tipo, 'em' => date('Y-m-d H:i')];
+}
+
+function dh_banda_setlist_caminho(?array $s): ?string
+{
+    $n = (string) ($s['arquivo'] ?? '');
+    $f = DH_DIR_SETLISTS . '/' . basename($n);
+    return $n !== '' && preg_match('/^[a-z0-9]+-[0-9a-f]{8}\.[a-z]{3,4}$/', $n) && is_file($f) ? $f : null;
+}
+
+function dh_banda_setlist_mostrar(?array $s): void
+{
+    $f = dh_banda_setlist_caminho($s);
+    if (!$f) {
+        http_response_code(404);
+        exit('Setlist não encontrado.');
+    }
+    $tipo = $s['tipo'] === 'application/zip' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : $s['tipo'];
+    $inline = str_starts_with($tipo, 'image/') || $tipo === 'application/pdf' || $tipo === 'text/plain';
+    header('Content-Type: ' . $tipo . ($tipo === 'text/plain' ? '; charset=utf-8' : ''));
+    header('Content-Length: ' . filesize($f));
+    header('X-Content-Type-Options: nosniff');
+    header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment') . '; filename="setlist.' . pathinfo($f, PATHINFO_EXTENSION) . '"');
+    header('Cache-Control: private, no-store');
+    readfile($f);
+    exit;
+}
