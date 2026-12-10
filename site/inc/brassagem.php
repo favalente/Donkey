@@ -246,26 +246,44 @@ const DH_MATURACAO_TEMP = 4.0;
 
 function dh_lote_auto_maturar(array &$l): bool
 {
-    if (($l['status'] ?? '') !== 'fermentando' || !empty($l['maturacao_auto'])) {
-        return false;
-    }
-    $frio = null;
-    foreach ($l['registros'] ?? [] as $r) {
-        if (empty($r['evento']) && ($r['temp'] ?? '') !== '' && (float) $r['temp'] <= DH_MATURACAO_TEMP
-            && (!$frio || [$r['data'], $r['hora'] ?? ''] < [$frio['data'], $frio['hora'] ?? ''])) {
-            $frio = $r;
+    // Versão anterior gravava uma linha separada ("Passou para a maturação"): vira a marca na própria anotação fria
+    $mudou = false;
+    foreach ($l['registros'] ?? [] as $k => $r) {
+        if (($r['evento'] ?? '') === 'maturando' && ($r['por'] ?? '') === 'Automático') {
+            foreach ($l['registros'] as $j => $x) {
+                if (empty($x['evento']) && $x['data'] === $r['data'] && ($x['hora'] ?? '') === ($r['hora'] ?? '') && ($x['temp'] ?? '') !== '' && (float) $x['temp'] <= DH_MATURACAO_TEMP) {
+                    $l['registros'][$j]['maturou'] = true;
+                    break;
+                }
+            }
+            unset($l['registros'][$k]);
+            $mudou = true;
         }
     }
-    if (!$frio) {
-        return false;
+    if ($mudou) {
+        $l['registros'] = array_values($l['registros']);
     }
+    if (($l['status'] ?? '') !== 'fermentando' || !empty($l['maturacao_auto'])) {
+        return $mudou;
+    }
+    $frio = null;
+    foreach ($l['registros'] ?? [] as $k => $r) {
+        if (empty($r['evento']) && ($r['temp'] ?? '') !== '' && (float) $r['temp'] <= DH_MATURACAO_TEMP
+            && ($frio === null || [$r['data'], $r['hora'] ?? ''] < [$l['registros'][$frio]['data'], $l['registros'][$frio]['hora'] ?? ''])) {
+            $frio = $k;
+        }
+    }
+    if ($frio === null) {
+        return $mudou;
+    }
+    // A marca fica na própria anotação em que baixou a temperatura
+    $l['registros'][$frio]['maturou'] = true;
+    $frio = $l['registros'][$frio];
     $l['status'] = 'maturando';
     $l['maturacao_auto'] = true;
     if (($l['maturacao_em'] ?? '') === '') {
         $l['maturacao_em'] = $frio['data'];
     }
-    $l['registros'][] = ['id' => dh_id_novo('r'), 'data' => $frio['data'], 'hora' => $frio['hora'] ?? '', 'brix' => '', 'pressao' => '', 'temp' => '',
-        'texto' => '❄️ Passou para a maturação (baixou para ' . dh_num($frio['temp']) . ' °C).', 'por' => 'Automático', 'em' => date('Y-m-d H:i:s'), 'evento' => 'maturando'];
     return true;
 }
 

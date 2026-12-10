@@ -285,7 +285,9 @@ function brassagem_acao(string $acao): bool
                 $regs[$j] = array_merge($regs[$j], $r, ['editado_por' => $usuario['nome']]);
             }
             $b['lotes'][$i]['registros'] = $regs;
-            $maturou = dh_lote_auto_maturar($b['lotes'][$i]);
+            $antes = $b['lotes'][$i]['status'];
+            dh_lote_auto_maturar($b['lotes'][$i]);
+            $maturou = $antes !== 'maturando' && $b['lotes'][$i]['status'] === 'maturando';
             dh_brassagem_salvar($b);
             brassagem_alertar($b['lotes'][$i], ($j === null ? 'Nova anotação ' : 'Anotação corrigida ') . brassagem_resumo_registro($r) . ($maturou ? "\n❄️ Passou para a maturação." : ''));
             ir('./?acao=brassagem-lote&id=' . $b['lotes'][$i]['id'] . '#nova-anotacao', $maturou ? 'Anotação salva. ❄️ Baixou para ' . dh_num($r['temp']) . ' °C: o lote passou para a maturação.' : 'Anotação salva.');
@@ -826,6 +828,7 @@ function brassagem_tela_lote(): void
                   <?php if ($med !== ''): ?><b class="linha-medidas"><?= e($med) ?></b><?php endif; ?>
                   <?php if (($corr = brassagem_brix_corrigido($l, $r)) !== ''): ?><small class="linha-corrigida">refratômetro corrigido: <?= e($corr) ?></small><?php endif; ?>
                   <?= nl2br(e($r['texto'])) ?>
+                  <?php if (!empty($r['maturou'])): ?><b class="linha-maturou">❄️ Passou para a maturação</b><?php endif; ?>
                   <small class="linha-autor"><?= e($r['por']) ?></small>
                   <?php if ($r['id'] !== ''): ?>
                   <details class="sem-impressao">
