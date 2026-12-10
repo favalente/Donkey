@@ -40,7 +40,7 @@ $info = fn($x) => dh_reserva_info($x);
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/style.css?v=32">
+  <link rel="stylesheet" href="../assets/css/style.css?v=31">
   <script src="../assets/js/arrastar-mes.js?v=2"></script>
   <style>
     .reservas-lista { list-style: none; margin: 0 0 24px; padding: 0; display: grid; gap: 8px; }
