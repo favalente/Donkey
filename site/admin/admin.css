@@ -1027,3 +1027,8 @@ h3 small { font-weight: 400; color: var(--muted); }
 .cal-menu-setlist { margin: 6px 0; }
 .cal-menu-setlist summary { cursor: pointer; font-weight: 700; }
 .cal-menu-setlist pre { white-space: pre-wrap; font: inherit; font-size: .9rem; margin: 6px 0; max-height: 220px; overflow: auto; padding: 8px 10px; border-radius: 10px; background: var(--caixa); }
+/* Maturação: fundo azul bem claro, de câmara fria */
+.caderno.st-maturando { background: #eaf5fd; border-color: #bfdff5; }
+.tanque.st-maturando { background: #eaf5fd; }
+.tanque.st-maturando:hover { background: #dcedfa; }
+:root[data-tema="escuro"] .caderno.st-maturando, :root[data-tema="escuro"] .tanque.st-maturando { background: #13263a; border-color: #23415f; }

@@ -133,6 +133,8 @@ function brassagem_acao(string $acao): bool
         case 'brassagem-comparar':
         case 'brassagem-historico':
             exigir('brassagem');
+            // Cadernos já anotados com 4 °C que ainda estavam em fermentação passam para a maturação
+            dh_brassagem_auto_maturar();
             // Abriu o caderno por uma notificação: só ela vira lida
             if ($acao === 'brassagem-lote' && preg_match('/^a[0-9a-f]{8,}$/', (string) ($_GET['alerta'] ?? ''))) {
                 brassagem_alertas_marcar([$_GET['alerta']]);
@@ -283,9 +285,10 @@ function brassagem_acao(string $acao): bool
                 $regs[$j] = array_merge($regs[$j], $r, ['editado_por' => $usuario['nome']]);
             }
             $b['lotes'][$i]['registros'] = $regs;
+            $maturou = dh_lote_auto_maturar($b['lotes'][$i]);
             dh_brassagem_salvar($b);
-            brassagem_alertar($b['lotes'][$i], ($j === null ? 'Nova anotação ' : 'Anotação corrigida ') . brassagem_resumo_registro($r));
-            ir('./?acao=brassagem-lote&id=' . $b['lotes'][$i]['id'] . '#nova-anotacao', 'Anotação salva.');
+            brassagem_alertar($b['lotes'][$i], ($j === null ? 'Nova anotação ' : 'Anotação corrigida ') . brassagem_resumo_registro($r) . ($maturou ? "\n❄️ Passou para a maturação." : ''));
+            ir('./?acao=brassagem-lote&id=' . $b['lotes'][$i]['id'] . '#nova-anotacao', $maturou ? 'Anotação salva. ❄️ Baixou para ' . dh_num($r['temp']) . ' °C: o lote passou para a maturação.' : 'Anotação salva.');
 
         case 'brassagem-registro-excluir':
             exigir_post();
@@ -708,7 +711,7 @@ function brassagem_tela_lote(): void
         <p class="dica"><?= e($t['nome'] ?? '?') ?><?= $l['unidade'] !== '' ? ' · ' . e(DH_UNIDADES[$l['unidade']]) : '' ?> · brassagem em <?= e(dh_data_br($l['data'])) ?><?= $l['status'] !== 'finalizado' ? ' · hoje é o dia ' . dh_lote_dia($l) : ' · finalizado em ' . e(dh_data_br(substr($l['finalizado_em'], 0, 10))) . ' (dia ' . dh_lote_dia($l, substr($l['finalizado_em'], 0, 10)) . ')' ?></p>
       <?php endif; ?>
 
-      <section class="caderno">
+      <section class="caderno<?= $l['status'] === 'maturando' ? ' st-maturando' : '' ?>">
         <?php if (!$novo): ?>
           <dl class="caderno-cabecalho">
             <div><dt>Cerveja</dt><dd class="caderno-cerveja"><?php if (!empty($cv['imagem'])): ?><img src="../<?= e(dh_imagem_mini($cv['imagem'], 120)) ?>" alt="" width="48" height="48"><?php endif; ?><span><?= e($l['cerveja']) ?><?= !empty($cv['estilo']) ? '<small>' . e($cv['estilo']) . '</small>' : '' ?></span></dd></div>

@@ -238,3 +238,50 @@ function dh_brassagem_lembrete_rodar(array $enviados): ?string
     }
     return $chave;
 }
+
+// Maturação automática: quando o cervejeiro baixa a temperatura para 4 °C ou menos (a fermentação acabou,
+// o Brix parou de cair), o lote passa sozinho para a maturação. Vale uma vez por lote: se alguém voltar
+// para a fermentação à mão, não muda de novo.
+const DH_MATURACAO_TEMP = 4.0;
+
+function dh_lote_auto_maturar(array &$l): bool
+{
+    if (($l['status'] ?? '') !== 'fermentando' || !empty($l['maturacao_auto'])) {
+        return false;
+    }
+    $frio = null;
+    foreach ($l['registros'] ?? [] as $r) {
+        if (empty($r['evento']) && ($r['temp'] ?? '') !== '' && (float) $r['temp'] <= DH_MATURACAO_TEMP
+            && (!$frio || [$r['data'], $r['hora'] ?? ''] < [$frio['data'], $frio['hora'] ?? ''])) {
+            $frio = $r;
+        }
+    }
+    if (!$frio) {
+        return false;
+    }
+    $l['status'] = 'maturando';
+    $l['maturacao_auto'] = true;
+    if (($l['maturacao_em'] ?? '') === '') {
+        $l['maturacao_em'] = $frio['data'];
+    }
+    $l['registros'][] = ['id' => dh_id_novo('r'), 'data' => $frio['data'], 'hora' => $frio['hora'] ?? '', 'brix' => '', 'pressao' => '', 'temp' => '',
+        'texto' => '❄️ Passou para a maturação (baixou para ' . dh_num($frio['temp']) . ' °C).', 'por' => 'Automático', 'em' => date('Y-m-d H:i:s'), 'evento' => 'maturando'];
+    return true;
+}
+
+// Passa por todos os lotes em fermentação (cadernos já anotados com 4 °C entram na maturação)
+function dh_brassagem_auto_maturar(): array
+{
+    $b = dh_brassagem();
+    $mudou = [];
+    foreach ($b['lotes'] as &$l) {
+        if (dh_lote_auto_maturar($l)) {
+            $mudou[] = $l['id'];
+        }
+    }
+    unset($l);
+    if ($mudou) {
+        dh_brassagem_salvar($b);
+    }
+    return $mudou;
+}
