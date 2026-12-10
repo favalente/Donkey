@@ -1033,3 +1033,5 @@ h3 small { font-weight: 400; color: var(--muted); }
 .tanque.st-maturando:hover { background: #dcedfa; }
 :root[data-tema="escuro"] .caderno.st-maturando, :root[data-tema="escuro"] .tanque.st-maturando { background: #13263a; border-color: #23415f; }
 .linha-maturou { display: block; margin: 4px 0; color: var(--azul-txt); }
+.comprovante-ok-financeiro { padding: 12px 14px; border-radius: 12px; background: var(--verde-bg); color: var(--verde-txt); margin: 8px 0; }
+.btn-verificado { background: var(--ok); border-color: var(--ok); color: #fff; }

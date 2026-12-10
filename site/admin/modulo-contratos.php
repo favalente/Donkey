@@ -86,6 +86,26 @@ function contratos_acao(string $acao): bool
             exigir('clientes');
             return true;
 
+        case 'contrato-comprovante-verificar':
+            // Financeiro conferiu que o valor do comprovante caiu na conta (conciliação); dá para desfazer
+            exigir_post();
+            exigir('contratos');
+            if (!pode('valores')) {
+                throw new RuntimeException('Só o administrador e o financeiro conferem comprovantes.');
+            }
+            $c = dh_contratos();
+            $i = dh_contrato_indice($c, (string) ($_POST['id'] ?? ''));
+            if ($i === null || empty($c['contratos'][$i]['campos']['comprovante'])) {
+                throw new RuntimeException('Contrato sem comprovante.');
+            }
+            if (!empty($_POST['desfazer'])) {
+                unset($c['contratos'][$i]['comprovante_verificado']);
+            } else {
+                $c['contratos'][$i]['comprovante_verificado'] = ['por' => $usuario['nome'], 'em' => date('Y-m-d H:i:s')];
+            }
+            dh_contratos_salvar($c);
+            ir('./?acao=contrato&id=' . $c['contratos'][$i]['id'], !empty($_POST['desfazer']) ? 'Conferência desfeita.' : '✅ Comprovante verificado: pagamento conciliado.');
+
         case 'contrato-comprovante':
             exigir('contratos');
             $c = dh_contratos();
@@ -633,7 +653,7 @@ function contratos_card(array $k): void
               <em class="tag <?= $donkey ? 'ct-ok' : 'cinza' ?>">Donkey <?= $donkey ? '✓' : 'pendente' ?></em>
               <em class="tag <?= $cliente ? 'ct-ok' : 'cinza' ?>">Cliente <?= $cliente ? '✓' : 'pendente' ?></em>
             <?php endif; ?>
-            <?php if (!empty($f['comprovante'])): ?><em class="tag ct-ok">📎 Comprovante</em><?php endif; ?>
+            <?php if (!empty($f['comprovante'])): ?><?= !empty($k['comprovante_verificado']) ? '<em class="tag ct-ok">✅ Pago conferido</em>' : '<em class="tag ct-enviado">📎 Comprovante a conferir</em>' ?><?php endif; ?>
             <?php if (($k['origem'] ?? '') === 'site'): ?><em class="tag">🌐 Pelo site</em><?php endif; ?>
           </span>
         </a>
@@ -1115,6 +1135,16 @@ function contratos_tela_contrato(): void
           <?php if (!empty($f['cupom'])): ?><span class="tag">Cupom <?= e($f['cupom']) ?> · − <?= e(dh_moeda($f['desconto'])) ?></span><?php endif; ?>
         </p>
         <p class="dica">Total do pedido: <strong><?= e(dh_moeda(dh_contrato_total($k))) ?></strong>. Confira se o valor do comprovante caiu na conta antes de assinar.</p>
+        <?php if (!empty($f['comprovante'])): $vf = $k['comprovante_verificado'] ?? null; ?>
+          <?php if ($vf): ?>
+            <p class="comprovante-ok-financeiro">✅ <strong>Comprovante verificado</strong> por <?= e($vf['por']) ?> em <?= e(date('d/m/Y H:i', strtotime($vf['em']))) ?>: o valor caiu na conta.</p>
+            <?php if (pode('valores')): ?><form method="post" action="./?acao=contrato-comprovante-verificar" onsubmit="return confirm('Desfazer a conferência do comprovante?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($k['id']) ?>"><input type="hidden" name="desfazer" value="1"><button class="link">Desfazer conferência</button></form><?php endif; ?>
+          <?php elseif (pode('valores')): ?>
+            <form method="post" action="./?acao=contrato-comprovante-verificar" onsubmit="return confirm('Confirmar que o valor de <?= e(dh_moeda(dh_contrato_total($k))) ?> caiu na conta?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($k['id']) ?>"><button class="btn primario btn-verificado">✅ Comprovante verificado</button></form>
+          <?php else: ?>
+            <p class="dica">⏳ O financeiro ainda não conferiu este comprovante.</p>
+          <?php endif; ?>
+        <?php endif; ?>
       <?php endif; ?>
 
       <?php if ($k['status'] === 'enviado'): ?>
