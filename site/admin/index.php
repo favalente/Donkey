@@ -735,7 +735,7 @@ $csrf = '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf']) . '">'
           <label>Preço 1 litro na Aldeota (R$) <small>(base do chope delivery; atualiza sozinho quando está engatada na Aldeota)</small><input name="preco_1l" value="<?= e(dh_num($c['preco_1l'] ?? '')) ?>" inputmode="decimal" maxlength="8" placeholder="Ex.: 42,00"></label>
           <label>Preço fixo no Chope Delivery (R$ o litro) <small>(opcional: vale no lugar do desconto sobre o preço da Aldeota<?= dh_chave_preco($c['nome_xmenu'] ?? '') === 'premiumlager' || dh_chave_preco($c['nome'] ?? '') === 'premiumlager' ? '; em branco, a Premium Lager fica em R$ 21,00' : '' ?>)</small><input name="preco_delivery" value="<?= e(dh_num($c['preco_delivery'] ?? '')) ?>" inputmode="decimal" maxlength="8" placeholder="Ex.: 21,00"></label>
         </div>
-        <p class="dica">Chope delivery: o valor do litro para evento é calculado sozinho a partir do "Preço 1 litro na Aldeota" acima (Premium Lager com 30% de desconto, especiais com 35%, arredondado para cima até o próximo R$ 0,50). Só entram as cervejas engatadas.</p>
+        <p class="dica">Chope delivery: o valor do litro para evento é calculado sozinho a partir do "Preço 1 litro na Aldeota" acima (Premium Lager com 30% de desconto, especiais com 40%, arredondado para cima até o próximo R$ 0,50). Só entram as cervejas engatadas.</p>
         <label>Descrição <small>(deixe uma linha em branco entre os parágrafos)</small>
           <textarea name="descricao" rows="9"><?= e($c['descricao']) ?></textarea>
         </label>
