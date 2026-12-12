@@ -1131,19 +1131,32 @@ function contratos_tela_contrato(): void
 
       <?php $f = $k['campos']; if (!empty($f['comprovante']) || !empty($f['cupom'])): ?>
         <p class="botoes-link">
-          <?php if (!empty($f['comprovante'])): ?><a class="btn primario" href="./?acao=contrato-comprovante&amp;id=<?= e($k['id']) ?>" target="_blank">📎 Ver comprovante de pagamento</a><?php endif; ?>
+          <?php if (!empty($f['comprovante'])): ?><a class="btn primario" href="./?acao=contrato-comprovante&amp;id=<?= e($k['id']) ?>" target="_blank" data-abrir-comprovante>📎 Ver comprovante de pagamento</a><?php endif; ?>
           <?php if (!empty($f['cupom'])): ?><span class="tag">Cupom <?= e($f['cupom']) ?> · − <?= e(dh_moeda($f['desconto'])) ?></span><?php endif; ?>
         </p>
         <p class="dica">Total do pedido: <strong><?= e(dh_moeda(dh_contrato_total($k))) ?></strong>. Confira se o valor do comprovante caiu na conta antes de assinar.</p>
-        <?php if (!empty($f['comprovante'])): $vf = $k['comprovante_verificado'] ?? null; ?>
-          <?php if ($vf): ?>
-            <p class="comprovante-verificado"><span class="btn btn-verificado">✅ Comprovante verificado</span><small>por <?= e($vf['por']) ?> em <?= e(date('d/m/Y H:i', strtotime($vf['em']))) ?>: o valor caiu na conta.</small></p>
-            <?php if (pode('valores')): ?><form method="post" action="./?acao=contrato-comprovante-verificar" onsubmit="return confirm('Desfazer a conferência do comprovante?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($k['id']) ?>"><input type="hidden" name="desfazer" value="1"><button class="link">Desfazer conferência</button></form><?php endif; ?>
-          <?php elseif (pode('valores')): ?>
-            <form method="post" action="./?acao=contrato-comprovante-verificar" onsubmit="return confirm('Confirmar que o valor de <?= e(dh_moeda(dh_contrato_total($k))) ?> caiu na conta?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($k['id']) ?>"><button class="btn btn-validar">Validar comprovante</button></form>
-          <?php else: ?>
-            <p class="dica">⏳ O financeiro ainda não conferiu este comprovante.</p>
-          <?php endif; ?>
+        <?php if (!empty($f['comprovante'])): ?>
+          <?php contratos_bloco_comprovante($k); ?>
+          <dialog class="dup-modal modal-comprovante" id="modal-comprovante">
+            <div class="dup-topo"><div><strong>📎 Comprovante de pagamento</strong><small>Total do pedido: <?= e(dh_moeda(dh_contrato_total($k))) ?></small></div><button type="button" class="dup-fechar" aria-label="Fechar" onclick="this.closest('dialog').close()">×</button></div>
+            <?php $cp = $f['comprovante']; $urlCp = './?acao=contrato-comprovante&id=' . rawurlencode($k['id']); ?>
+            <div class="comprovante-visor">
+              <?php if (str_starts_with((string) ($cp['tipo'] ?? ''), 'image/')): ?>
+                <img src="<?= e($urlCp) ?>" alt="Comprovante de pagamento">
+              <?php elseif (($cp['tipo'] ?? '') === 'application/pdf'): ?>
+                <iframe src="<?= e($urlCp) ?>" title="Comprovante de pagamento"></iframe>
+                <p class="dica"><a href="<?= e($urlCp) ?>" target="_blank" rel="noopener">Abrir o PDF em tela cheia</a></p>
+              <?php else: ?>
+                <p class="dica"><a href="<?= e($urlCp) ?>" target="_blank" rel="noopener">Baixar o comprovante (<?= e($cp['nome'] ?? 'arquivo') ?>)</a></p>
+              <?php endif; ?>
+            </div>
+            <div class="comprovante-rodape"><?php contratos_bloco_comprovante($k); ?><button type="button" class="btn secundario largo" onclick="this.closest('dialog').close()">‹ Voltar</button></div>
+          </dialog>
+          <script>
+            document.querySelectorAll('[data-abrir-comprovante]').forEach(function (b) {
+              b.addEventListener('click', function (e) { var d = document.getElementById('modal-comprovante'); if (d && d.showModal) { e.preventDefault(); d.showModal(); } });
+            });
+          </script>
         <?php endif; ?>
       <?php endif; ?>
 
@@ -1485,5 +1498,22 @@ function contratos_tela_clientes(): void
           </li>
         <?php endforeach; ?>
       </ul>
+    <?php
+}
+
+// Situação da conferência do comprovante: botão "Validar comprovante" (financeiro) ou o selo verde de verificado
+function contratos_bloco_comprovante(array $k): void
+{
+    global $csrf;
+    $vf = $k['comprovante_verificado'] ?? null;
+    ?>
+          <?php if ($vf): ?>
+            <p class="comprovante-verificado"><span class="btn btn-verificado">✅ Comprovante verificado</span><small>por <?= e($vf['por']) ?> em <?= e(date('d/m/Y H:i', strtotime($vf['em']))) ?>: o valor caiu na conta.</small></p>
+            <?php if (pode('valores')): ?><form method="post" action="./?acao=contrato-comprovante-verificar" onsubmit="return confirm('Desfazer a conferência do comprovante?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($k['id']) ?>"><input type="hidden" name="desfazer" value="1"><button class="link">Desfazer conferência</button></form><?php endif; ?>
+          <?php elseif (pode('valores')): ?>
+            <form method="post" action="./?acao=contrato-comprovante-verificar" onsubmit="return confirm('Confirmar que o valor de <?= e(dh_moeda(dh_contrato_total($k))) ?> caiu na conta?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($k['id']) ?>"><button class="btn btn-validar">Validar comprovante</button></form>
+          <?php else: ?>
+            <p class="dica">⏳ O financeiro ainda não conferiu este comprovante.</p>
+          <?php endif; ?>
     <?php
 }

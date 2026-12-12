@@ -1040,3 +1040,8 @@ h3 small { font-weight: 400; color: var(--muted); }
 .comprovante-verificado { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 8px 0; }
 .comprovante-verificado .btn { cursor: default; }
 .comprovante-verificado small { color: var(--muted); }
+.modal-comprovante { width: min(640px, calc(100% - 16px)); }
+.comprovante-visor img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+.comprovante-visor iframe { width: 100%; height: 65vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.comprovante-rodape { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0 14px; display: grid; gap: 8px; border-top: 1px solid var(--line); margin-top: 10px; }
+.comprovante-rodape .btn-validar { width: 100%; }
