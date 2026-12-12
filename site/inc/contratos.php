@@ -236,14 +236,13 @@ function dh_evento_valores(array $f): array
 
 // Cervejas oferecidas para evento (com valor do litro cadastrado em Cervejas), por nome
 // Chope delivery: só as cervejas engatadas agora (tap list do xMenu), com o valor do litro calculado
-// pela regra: litro da ALDEOTA com 30% de desconto na Premium Lager e 40% nas especiais, arredondado
-// para cima até o próximo R$ 0,50. A base é o "Preço 1 litro" do cadastro da cerveja, que se atualiza
+// pela regra: litro da ALDEOTA com 40% de desconto (Premium Lager e especiais), arredondado
+// para cima até o real inteiro (R$ 20,34 vira R$ 21,00). A base é o "Preço 1 litro" do cadastro da cerveja, que se atualiza
 // sozinho com o preço da tap list da Aldeota sempre que ela está engatada lá. Nunca usa a Maraponga.
-const DH_DELIVERY_DESCONTO_LAGER = 0.30;
+const DH_DELIVERY_DESCONTO_LAGER = 0.40;
 const DH_DELIVERY_DESCONTO_ESPECIAIS = 0.40;
-// Preço fixo do litro no delivery (não acompanha o bar): a Premium Lager é a cerveja de entrada.
-// No cadastro da cerveja, "Preço fixo no Chope Delivery" vale no lugar deste.
-const DH_DELIVERY_FIXO_PADRAO = ['premiumlager' => 21.00];
+// Preço fixo do litro no delivery (não acompanha o bar), por cerveja: no cadastro, "Preço fixo no Chope Delivery"
+const DH_DELIVERY_FIXO_PADRAO = [];
 // Variações da lager que não entram no delivery
 const DH_DELIVERY_FORA = ['green', 'socio', 'falae', 'aniversariante', 'evento', 'viagem'];
 // Litro na Aldeota pela planilha de produtos do xMenu (out/2026): preenche, uma vez, o "Preço 1 litro"
@@ -265,7 +264,7 @@ function dh_preco_delivery(string $nome, float $litroBar): float
 {
     $lager = strpos(dh_slug($nome), 'premium-lager') !== false;
     $v = $litroBar * (1 - ($lager ? DH_DELIVERY_DESCONTO_LAGER : DH_DELIVERY_DESCONTO_ESPECIAIS));
-    return ceil(round($v * 2, 4)) / 2;
+    return ceil(round($v, 4));
 }
 
 // Chave para achar a mesma cerveja escrita de jeitos diferentes ("Soft HOP" = "SOFTHOP")
