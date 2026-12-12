@@ -1035,3 +1035,8 @@ h3 small { font-weight: 400; color: var(--muted); }
 .linha-maturou { display: block; margin: 4px 0; color: var(--azul-txt); }
 .comprovante-ok-financeiro { padding: 12px 14px; border-radius: 12px; background: var(--verde-bg); color: var(--verde-txt); margin: 8px 0; }
 .btn-verificado { background: var(--ok); border-color: var(--ok); color: #fff; }
+.btn-validar { background: #fff; color: var(--erro); border: 2px solid var(--erro); font-weight: 700; }
+.btn-validar:hover { background: #fff3f2; }
+.comprovante-verificado { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 8px 0; }
+.comprovante-verificado .btn { cursor: default; }
+.comprovante-verificado small { color: var(--muted); }

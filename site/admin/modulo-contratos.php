@@ -1137,10 +1137,10 @@ function contratos_tela_contrato(): void
         <p class="dica">Total do pedido: <strong><?= e(dh_moeda(dh_contrato_total($k))) ?></strong>. Confira se o valor do comprovante caiu na conta antes de assinar.</p>
         <?php if (!empty($f['comprovante'])): $vf = $k['comprovante_verificado'] ?? null; ?>
           <?php if ($vf): ?>
-            <p class="comprovante-ok-financeiro">✅ <strong>Comprovante verificado</strong> por <?= e($vf['por']) ?> em <?= e(date('d/m/Y H:i', strtotime($vf['em']))) ?>: o valor caiu na conta.</p>
+            <p class="comprovante-verificado"><span class="btn btn-verificado">✅ Comprovante verificado</span><small>por <?= e($vf['por']) ?> em <?= e(date('d/m/Y H:i', strtotime($vf['em']))) ?>: o valor caiu na conta.</small></p>
             <?php if (pode('valores')): ?><form method="post" action="./?acao=contrato-comprovante-verificar" onsubmit="return confirm('Desfazer a conferência do comprovante?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($k['id']) ?>"><input type="hidden" name="desfazer" value="1"><button class="link">Desfazer conferência</button></form><?php endif; ?>
           <?php elseif (pode('valores')): ?>
-            <form method="post" action="./?acao=contrato-comprovante-verificar" onsubmit="return confirm('Confirmar que o valor de <?= e(dh_moeda(dh_contrato_total($k))) ?> caiu na conta?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($k['id']) ?>"><button class="btn primario btn-verificado">✅ Comprovante verificado</button></form>
+            <form method="post" action="./?acao=contrato-comprovante-verificar" onsubmit="return confirm('Confirmar que o valor de <?= e(dh_moeda(dh_contrato_total($k))) ?> caiu na conta?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($k['id']) ?>"><button class="btn btn-validar">Validar comprovante</button></form>
           <?php else: ?>
             <p class="dica">⏳ O financeiro ainda não conferiu este comprovante.</p>
           <?php endif; ?>
