@@ -177,6 +177,8 @@ function dh_xmenu_taplist(string $unidade, array $cervejas): ?array
             }
             $itens[$chave] = $c + ['precos' => []];
             $itens[$chave]['precos'] = [];
+            // Nome como está no xMenu agora (é o que está engatado de verdade)
+            $itens[$chave]['nome_xmenu_atual'] = trim($base);
         }
         if ($p['preco'] > 0) {
             $itens[$chave]['precos'][] = ['tam' => $tam ?: 'dose', 'valor' => $p['preco']];

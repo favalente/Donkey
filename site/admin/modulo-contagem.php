@@ -26,7 +26,7 @@ function contagem_engatadas(string $casa): array
 {
     $r = [];
     foreach (dh_taplist(dh_carregar(), $casa) as $cv) {
-        $r[] = trim($cv['nome_xmenu'] ?? '') !== '' ? $cv['nome_xmenu'] : $cv['nome'];
+        $r[] = trim($cv['nome_xmenu_atual'] ?? '') !== '' ? mb_convert_case(mb_strtolower($cv['nome_xmenu_atual']), MB_CASE_TITLE) : (trim($cv['nome_xmenu'] ?? '') !== '' ? $cv['nome_xmenu'] : $cv['nome']);
     }
     return array_values(array_unique($r));
 }
