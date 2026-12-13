@@ -654,6 +654,41 @@ function agenda_acao(string $acao): bool
             dh_agenda_salvar($a);
             ir('./?acao=banda&id=' . $a['bandas'][$i]['id'] . '#link', $novo ? 'Link novo criado. O anterior não funciona mais.' : 'Link criado. Envie para a banda.');
 
+        case 'banda-duplicar':
+            // Cópia da banda com outro nome (ex.: o vocalista fazendo show solo): mesmos dados e fotos
+            exigir_post();
+            exigir('agenda_editar');
+            $telaErro = 'banda';
+            $a = dh_agenda();
+            $i = dh_buscar_banda($a, (string) ($_POST['id'] ?? ''));
+            $nome = mb_substr(trim((string) ($_POST['nome'] ?? '')), 0, 80);
+            if ($nome === '') {
+                throw new RuntimeException('Informe o nome da nova banda.');
+            }
+            foreach ($a['bandas'] as $x) {
+                if (mb_strtolower(trim($x['nome'])) === mb_strtolower($nome)) {
+                    throw new RuntimeException('Já existe uma banda chamada "' . $nome . '".');
+                }
+            }
+            $orig = $a['bandas'][$i];
+            $nova = array_diff_key($orig, array_flip(['token', 'atualizado_pela_banda', 'setlist_arquivo', 'drive']));
+            $nova['id'] = dh_id_novo('b');
+            $nova['nome'] = $nome;
+            $nova['fotos'] = [];
+            foreach ($orig['fotos'] as $f) {
+                $src = DH_RAIZ . '/' . ($f['original'] ?? '');
+                if (is_file($src)) {
+                    try {
+                        $nova['fotos'][] = dh_banda_foto_de_arquivo($src, $nova['id']) + (isset($f['foco']) ? ['foco' => $f['foco']] : []);
+                    } catch (RuntimeException $e) {
+                        // foto com problema fica de fora
+                    }
+                }
+            }
+            $a['bandas'][] = $nova;
+            dh_agenda_salvar($a);
+            ir('./?acao=banda&id=' . $nova['id'], '"' . $nome . '" criada a partir de "' . $orig['nome'] . '" (' . count($nova['fotos']) . ' fotos copiadas). Ajuste o que mudar e salve.');
+
         case 'banda-excluir':
             exigir_post();
             exigir('agenda_editar');
@@ -1708,6 +1743,13 @@ function agenda_tela_banda(): void
       <?php endif; ?>
 
       <?php if ($b['id'] && pode('agenda_editar')): ?>
+        <h2>Duplicar banda</h2>
+        <p class="dica">Cria outra banda com os mesmos dados e fotos (tributos, Instagram, contato, Pix, cachê). Útil quando um integrante faz show solo ou a banda muda de formação.</p>
+        <form method="post" action="./?acao=banda-duplicar" class="form-cerveja duplicar-banda">
+          <?= $csrf ?><input type="hidden" name="id" value="<?= e($b['id']) ?>">
+          <label>Nome da nova banda <input name="nome" required maxlength="80" placeholder="Ex.: <?= e(preg_replace('/\s+band$/i', '', $b['nome'])) ?> (solo)"></label>
+          <button class="btn secundario">⧉ Duplicar banda</button>
+        </form>
         <form method="post" action="./?acao=banda-excluir" class="excluir" onsubmit="return confirm('Excluir a banda <?= e($b['nome']) ?> e as fotos dela?');">
           <?= $csrf ?><input type="hidden" name="id" value="<?= e($b['id']) ?>">
           <button class="btn perigo">Excluir banda</button>
