@@ -807,7 +807,18 @@ function caixa_tela_fluxo(): void
     $c = dh_caixa();
     $un = caixa_unidade();
     $ano = preg_match('/^\d{4}$/', (string) ($_GET['ano'] ?? '')) ? (string) $_GET['ano'] : date('Y');
-    $nivel = in_array($_GET['nivel'] ?? '', ['1', '2', '3'], true) ? (int) $_GET['nivel'] : 2;
+    $nivel = in_array($_GET['nivel'] ?? '', ['1', '2', '3'], true) ? (int) $_GET['nivel'] : 1;
+    // Setores (centros de custo) que aparecem nos lançamentos, mais os cadastrados
+    $setores = [];
+    $semSetor = false;
+    foreach (array_merge(dh_caixa_centros($c), array_column(dh_caixa_ativos($c), 'centro')) as $x) {
+        $x = trim((string) $x);
+        if ($x === '') { $semSetor = true; continue; }
+        $setores[mb_strtolower($x)] ??= $x;
+    }
+    natcasesort($setores);
+    $setorQ = (string) ($_GET['setor'] ?? '');
+    $setor = $setorQ === '' ? null : ($setorQ === '-' ? '' : ($setores[mb_strtolower($setorQ)] ?? null));
     caixa_topo('caixa-fluxo', '📈 Fluxo de caixa');
     if (caixa_sem_contas($c)) {
         return;
@@ -830,7 +841,7 @@ function caixa_tela_fluxo(): void
     $por = [];
     $dre = [];
     foreach ($meses as $m) {
-        $por[$m] = dh_caixa_realizado_por_cod($c, $m, $un);
+        $por[$m] = dh_caixa_realizado_por_cod($c, $m, $un, $setor);
         $dre[$m] = dh_caixa_dre($por[$m]);
     }
     $tot = [];
@@ -844,23 +855,30 @@ function caixa_tela_fluxo(): void
     // Saldo só a partir da data em que a conta foi cadastrada com o saldo
     $saldoFim = fn(string $data) => $data < $inicio ? null : array_sum(array_map(fn($x) => dh_caixa_saldo($c, $x, $data), $contasUn));
     $fmt = fn($v) => $v === null ? '—' : (abs($v) < 0.005 ? '' : number_format($v, 2, ',', '.'));
-    // Linhas filhas de um grupo, até o nível escolhido
-    $filhas = function (string $g) use ($mapa, $nivel, $por, $tot) {
+    // Todas as linhas filhas de um grupo (abrem e fecham tocando no nome)
+    $filhas = function (string $g) use ($mapa, $por, $tot) {
         $r = [];
         foreach ($mapa as $cod => $p) {
             $cod = (string) $cod;
             $prof = substr_count($cod, '.') + 1;
-            if (!str_starts_with($cod, $g . '.') || $prof > $nivel) {
+            if (!str_starts_with($cod, $g . '.') || $prof > 3) {
                 continue;
             }
             $soma = fn(array $x) => array_sum(array_filter($x, fn($v, $k) => (string) $k === $cod || str_starts_with((string) $k, $cod . '.'), ARRAY_FILTER_USE_BOTH));
             if (abs($soma($tot)) < 0.005) {
                 continue;
             }
-            $r[] = ['nome' => $p['nome'], 'prof' => $prof, 'valores' => array_map($soma, $por), 'total' => $soma($tot)];
+            $r[] = ['cod' => $cod, 'pai' => substr($cod, 0, (int) strrpos($cod, '.')), 'nome' => $p['nome'], 'prof' => $prof, 'valores' => array_map($soma, $por), 'total' => $soma($tot)];
         }
+        foreach ($r as &$f) {
+            $f['tem'] = (bool) array_filter($r, fn($o) => $o['pai'] === $f['cod']);
+        }
+        unset($f);
         return $r;
     };
+    $qs = fn(array $m) => './?' . http_build_query(array_merge(['acao' => 'caixa-fluxo', 'ano' => $ano, 'nivel' => $nivel, 'setor' => $setorQ], $m));
+    // Botão de abrir/fechar com o nome escrito (área de toque grande)
+    $abre = fn(string $cod, string $nome, bool $aberto) => '<button type="button" class="cx-abre" data-abre="' . e($cod) . '" aria-expanded="' . ($aberto ? 'true' : 'false') . '"><span class="seta" aria-hidden="true">' . ($aberto ? '▾' : '▸') . '</span> ' . e($nome) . '</button>';
     $linhas = [
         ['(+) Receita / faturamento', 'receita', '3', 'grupo pos'],
         ['(−) Custos variáveis', 'cv', '4', 'grupo'],
@@ -876,27 +894,51 @@ function caixa_tela_fluxo(): void
       <form class="cx-filtros" method="get">
         <input type="hidden" name="acao" value="caixa-fluxo">
         <label>Ano <select name="ano" onchange="this.form.submit()"><?php for ($a = (int) date('Y'); $a >= (int) date('Y') - 4; $a--): ?><option <?= (string) $a === $ano ? 'selected' : '' ?>><?= $a ?></option><?php endfor; ?></select></label>
-        <label>Detalhe <select name="nivel" onchange="this.form.submit()"><option value="1" <?= $nivel === 1 ? 'selected' : '' ?>>Só os totais</option><option value="2" <?= $nivel === 2 ? 'selected' : '' ?>>Por grupo</option><option value="3" <?= $nivel === 3 ? 'selected' : '' ?>>Tudo (cada categoria)</option></select></label>
+        <label>Abrir <select name="nivel" onchange="this.form.submit()"><option value="1" <?= $nivel === 1 ? 'selected' : '' ?>>Só os totais</option><option value="2" <?= $nivel === 2 ? 'selected' : '' ?>>Os grupos</option><option value="3" <?= $nivel === 3 ? 'selected' : '' ?>>Tudo (cada categoria)</option></select></label>
+        <input type="hidden" name="setor" value="<?= e($setorQ) ?>">
       </form>
-      <p class="dica">Pelo que já foi pago e recebido (pela data do pagamento). Transferências entre contas não entram.</p>
+      <?php if ($setores): ?>
+        <p class="cx-sub-rot">Setor</p>
+        <p class="chips-comparar cx-setores">
+          <a href="<?= e($qs(['setor' => ''])) ?>" class="<?= $setor === null ? 'ativo' : '' ?>">Todos</a>
+          <?php foreach ($setores as $x): ?><a href="<?= e($qs(['setor' => $x])) ?>" class="<?= $setor !== null && mb_strtolower($setor) === mb_strtolower($x) ? 'ativo' : '' ?>"><?= e($x) ?></a><?php endforeach; ?>
+          <?php if ($semSetor): ?><a href="<?= e($qs(['setor' => '-'])) ?>" class="<?= $setor === '' ? 'ativo' : '' ?>">Sem setor</a><?php endif; ?>
+        </p>
+      <?php endif; ?>
+      <p class="dica">Pelo que já foi pago e recebido (pela data do pagamento). Transferências entre contas não entram. <strong>Toque no nome de um grupo para abrir ou fechar.</strong></p>
+      <?php if ($setor !== null): ?><p class="cx-frase atencao">Mostrando só o setor <strong><?= e($setor === '' ? 'sem setor' : $setor) ?></strong>. O saldo das contas é da empresa toda, por isso não aparece aqui.</p><?php endif; ?>
       <div class="cx-fluxo-rolar">
         <table class="cx-fluxo">
           <thead><tr><th></th><?php foreach ($meses as $m): ?><th><?= e(mb_substr(DH_MESES[(int) substr($m, 5, 2)], 0, 3)) ?></th><?php endforeach; ?><th>Total</th></tr></thead>
           <tbody>
-            <tr class="saldo"><td>Saldo no início do mês</td><?php foreach ($meses as $m): ?><td><?= e($fmt($saldoFim(date('Y-m-d', strtotime($m . '-01 -1 day'))))) ?></td><?php endforeach; ?><td></td></tr>
-            <?php foreach ($linhas as [$rot, $k, $g, $cls]): ?>
-              <tr class="<?= $cls ?>"><td><?= e($rot) ?></td><?php foreach ($meses as $m): ?><td class="<?= $dre[$m][$k] < 0 ? 'neg' : '' ?>"><?= e($fmt($dre[$m][$k])) ?></td><?php endforeach; ?><td class="<?= $dreTot[$k] < 0 ? 'neg' : '' ?>"><?= e($fmt($dreTot[$k])) ?></td></tr>
-              <?php if ($g !== null && $nivel > 1): foreach ($filhas($g) as $f): ?>
-                <tr class="filha n<?= $f['prof'] ?>"><td><?= e($f['nome']) ?></td><?php foreach ($meses as $m): ?><td><?= e($fmt($f['valores'][$m])) ?></td><?php endforeach; ?><td><?= e($fmt($f['total'])) ?></td></tr>
-              <?php endforeach; endif; ?>
+            <?php if ($setor === null): ?><tr class="saldo"><td>Saldo no início do mês</td><?php foreach ($meses as $m): ?><td><?= e($fmt($saldoFim(date('Y-m-d', strtotime($m . '-01 -1 day'))))) ?></td><?php endforeach; ?><td></td></tr><?php endif; ?>
+            <?php foreach ($linhas as [$rot, $k, $g, $cls]): $fs = $g !== null ? $filhas($g) : []; ?>
+              <tr class="<?= $cls ?>"><td><?= $fs ? $abre($g, $rot, $nivel > 1) : e($rot) ?></td><?php foreach ($meses as $m): ?><td class="<?= $dre[$m][$k] < 0 ? 'neg' : '' ?>"><?= e($fmt($dre[$m][$k])) ?></td><?php endforeach; ?><td class="<?= $dreTot[$k] < 0 ? 'neg' : '' ?>"><?= e($fmt($dreTot[$k])) ?></td></tr>
+              <?php foreach ($fs as $f): ?>
+                <tr class="filha n<?= $f['prof'] ?>" data-cod="<?= e($f['cod']) ?>" data-pai="<?= e($f['pai']) ?>"<?= $f['prof'] > $nivel ? ' hidden' : '' ?>><td><?= $f['tem'] ? $abre($f['cod'], $f['nome'], $f['prof'] < $nivel) : e($f['nome']) ?></td><?php foreach ($meses as $m): ?><td><?= e($fmt($f['valores'][$m])) ?></td><?php endforeach; ?><td><?= e($fmt($f['total'])) ?></td></tr>
+              <?php endforeach; ?>
             <?php endforeach; ?>
-            <tr class="saldo"><td>Saldo no fim do mês</td><?php foreach ($meses as $m): $fim = min(date('Y-m-t', strtotime($m . '-01')), date('Y-m-d')); ?><td><?= e($fmt($saldoFim($fim))) ?></td><?php endforeach; ?><td></td></tr>
+            <?php if ($setor === null): ?><tr class="saldo"><td>Saldo no fim do mês</td><?php foreach ($meses as $m): $fim = min(date('Y-m-t', strtotime($m . '-01')), date('Y-m-d')); ?><td><?= e($fmt($saldoFim($fim))) ?></td><?php endforeach; ?><td></td></tr><?php endif; ?>
             <tr class="indice"><td>Ponto de equilíbrio <small>(receita mínima para não ter prejuízo)</small></td><?php foreach ($meses as $m): ?><td><?= e($fmt($dre[$m]['pe_inv'])) ?></td><?php endforeach; ?><td></td></tr>
             <tr class="indice"><td>Lucro operacional / receita</td><?php foreach ($meses as $m): ?><td><?= $dre[$m]['receita'] > 0 ? e(dh_num(round($dre[$m]['lo'] / $dre[$m]['receita'] * 100, 1))) . '%' : '' ?></td><?php endforeach; ?><td><?= $dreTot['receita'] > 0 ? e(dh_num(round($dreTot['lo'] / $dreTot['receita'] * 100, 1))) . '%' : '' ?></td></tr>
           </tbody>
         </table>
       </div>
-      <script>(function () { var r = document.querySelector('.cx-fluxo-rolar'); if (r) r.scrollLeft = r.scrollWidth; })();</script>
+      <script>(function () {
+        var r = document.querySelector('.cx-fluxo-rolar'); if (!r) return;
+        r.scrollLeft = r.scrollWidth;
+        function marca(b, aberto) { b.setAttribute('aria-expanded', aberto ? 'true' : 'false'); b.querySelector('.seta').textContent = aberto ? '▾' : '▸'; }
+        r.addEventListener('click', function (ev) {
+          var b = ev.target.closest('[data-abre]'); if (!b) return;
+          var cod = b.getAttribute('data-abre'), abrir = b.getAttribute('aria-expanded') !== 'true';
+          marca(b, abrir);
+          r.querySelectorAll('tr[data-cod]').forEach(function (tr) {
+            var c = tr.getAttribute('data-cod');
+            if (abrir && tr.getAttribute('data-pai') === cod) { tr.hidden = false; }
+            if (!abrir && c.indexOf(cod + '.') === 0) { tr.hidden = true; var bb = tr.querySelector('[data-abre]'); if (bb) marca(bb, false); }
+          });
+        });
+      })();</script>
       <p class="dica">No celular, arraste a tabela para o lado para ver os outros meses.</p>
       <?php
       // O mês corrente ainda não fechou: fora dos gráficos para não parecer uma queda

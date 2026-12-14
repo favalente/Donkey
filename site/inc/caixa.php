@@ -211,7 +211,8 @@ function dh_caixa_somar_meses(string $data, int $n, int $diaOriginal): string
 }
 
 // Fluxo de caixa de um mês (só o realizado, pela data do pagamento), por conta do plano
-function dh_caixa_realizado_por_cod(array $c, string $mes, string $unidade = ''): array
+// $setor: null = todos; '' = só os sem setor (centro de custo); senão o nome do setor
+function dh_caixa_realizado_por_cod(array $c, string $mes, string $unidade = '', ?string $setor = null): array
 {
     $contasUn = $unidade === '' ? null : array_column(array_filter($c['contas'], fn($x) => $x['unidade'] === $unidade), 'id');
     $r = [];
@@ -220,6 +221,9 @@ function dh_caixa_realizado_por_cod(array $c, string $mes, string $unidade = '')
             continue;
         }
         if ($contasUn !== null && !in_array($l['conta'], $contasUn, true)) {
+            continue;
+        }
+        if ($setor !== null && mb_strtolower(trim((string) ($l['centro'] ?? ''))) !== mb_strtolower($setor)) {
             continue;
         }
         // Do lado "errado" (devolução de fornecedor, estorno de venda) entra abatendo

@@ -1233,3 +1233,10 @@ h3 small { font-weight: 400; color: var(--muted); }
 .cx-meta-campo { display: inline-flex; align-items: center; gap: 6px; }
 .cx-meta-campo input { width: 80px; text-align: right; }
 .cx-fluxo tr.neg-linha td { background: var(--vermelho-bg); }
+.cx-abre { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 4px 0; background: none; border: 0; color: inherit; font: inherit; font-weight: inherit; text-align: left; cursor: pointer; }
+.cx-abre .seta { display: inline-grid; place-items: center; flex: 0 0 26px; height: 26px; border: 1px solid var(--line); border-radius: 6px; font-size: .85rem; color: var(--text); background: var(--bg); }
+.cx-abre[aria-expanded="true"] .seta { background: var(--amber); color: #fff; border-color: var(--amber); }
+.cx-fluxo tr[hidden] { display: none; }
+.cx-sub-rot { margin: 4px 0 6px; font-weight: 600; }
+.cx-setores { margin-bottom: 12px; }
+.cx-setores a { min-height: 40px; display: inline-flex; align-items: center; }
