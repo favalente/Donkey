@@ -585,7 +585,7 @@ function escala_tela_semana(): void
                       <td class="sem-impressao acoes-linha">
                         <label class="radio-linha" title="Fica com o rádio"><input type="checkbox" name="linhas[<?= $k ?>][radio]" value="1" <?= !empty($p['radio']) ? 'checked' : '' ?> aria-label="Fica com o rádio"><span>📻</span></label>
                         <button type="button" class="tirar-linha" aria-label="Tirar esta linha" title="Tirar esta linha">×</button>
-                        <details class="ajuste-linha"><summary title="Chegada, falta, ajuste de valor ou pago no caixa"><?php [$atrMin, $atrDesc, $atrCasa] = dh_escala_atraso($e, $p, $dia); ?><?= $atrCasa ? '🏠' : (!empty($p['falta']) ? 'falta' : (($p['ajuste'] ?? '') !== '' ? ((float) $p['ajuste'] > 0 ? '+' : '−') . dh_num(abs((float) $p['ajuste'])) : (($p['pago_caixa'] ?? '') === '' && $atrDesc == 0 ? '⋯' : ''))) ?><?= $atrDesc > 0 ? ' ⏰−' . dh_num($atrDesc) : '' ?><?= ($p['pago_caixa'] ?? '') !== '' ? ' 💵' : '' ?></summary>
+                        <details class="ajuste-linha"><summary title="Chegada, falta, ajuste de valor ou pago no caixa"><?php [$atrMin, $atrDesc, $atrCasa] = dh_escala_atraso($e, $p, $dia); ?><?php $marca = trim(($atrCasa ? '🏠 ' : (!empty($p['falta']) ? 'falta ' : (($p['ajuste'] ?? '') !== '' ? ((float) $p['ajuste'] > 0 ? '+' : '−') . dh_num(abs((float) $p['ajuste'])) . ' ' : ''))) . ($atrDesc > 0 ? '⏰−' . dh_num($atrDesc) . ' ' : '') . (($p['pago_caixa'] ?? '') !== '' ? '💵' : '')); ?>Ajuste<?= $marca !== '' ? '<small> ' . e($marca) . '</small>' : '' ?></summary>
                           <label>Chegou às <small>(em branco = chegou no horário; atrasado, o desconto sai sozinho)</small><input name="linhas[<?= $k ?>][chegada]" value="<?= e($p['chegada'] ?? '') ?>" inputmode="numeric" placeholder="ex.: 17:10"></label>
                           <label class="check"><input type="checkbox" name="linhas[<?= $k ?>][falta]" value="1" <?= !empty($p['falta']) ? 'checked' : '' ?>> Faltou</label>
                           <label>Ajuste (R$) <small>(+ hora extra / − desconto)</small><input name="linhas[<?= $k ?>][ajuste]" value="<?= e(($p['ajuste'] ?? '') !== '' ? dh_num($p['ajuste']) : '') ?>" inputmode="decimal" placeholder="ex.: 20 ou -15"></label>
@@ -707,7 +707,7 @@ function escala_tela_semana(): void
               i.name = i.name.replace(/\[\d+\]/, '[' + n + ']');
               if (i.type === 'checkbox') i.checked = false; else if (!/entrada|saida/.test(i.name)) i.value = '';
             });
-            nova.querySelector('details') && (nova.querySelector('details').open = false, nova.querySelector('summary').textContent = '⋯');
+            nova.querySelector('details') && (nova.querySelector('details').open = false, nova.querySelector('summary').textContent = 'Ajuste');
             corpo.appendChild(nova); nova.querySelector('input').focus();
           });
           corpo.addEventListener('click', function (ev) {

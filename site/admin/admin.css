@@ -629,7 +629,8 @@ h3 small { font-weight: 400; color: var(--muted); }
 .acoes-linha { white-space: nowrap; width: 1%; }
 .acoes-linha .tirar-linha { border: 0; background: none; color: var(--erro); font-size: 1.3rem; cursor: pointer; padding: 0 4px; }
 .ajuste-linha { display: inline-block; position: relative; }
-.ajuste-linha > summary { list-style: none; cursor: pointer; color: var(--ambar-txt); font-weight: 700; padding: 2px 6px; border-radius: 8px; }
+.ajuste-linha > summary { list-style: none; cursor: pointer; color: var(--ambar-txt); font-weight: 700; font-size: 1rem; padding: 8px 14px; min-height: 40px; display: inline-flex; align-items: center; gap: 4px; border: 2px solid var(--amber); border-radius: 10px; background: var(--surface); white-space: nowrap; }
+.ajuste-linha > summary small { font-weight: 700; }
 .ajuste-linha > summary::-webkit-details-marker { display: none; }
 .ajuste-linha[open] > summary { background: var(--hover); }
 .ajuste-linha[open] { position: static; }
