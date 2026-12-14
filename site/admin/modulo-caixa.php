@@ -1,0 +1,865 @@
+<?php
+// Aba 💵 Caixa: fluxo de caixa da Donkey Head Cervejaria (no lugar do Yampa).
+// Painel (saldos, contas a pagar e a receber), Lançamentos (livro diário), Fluxo de caixa (mês a mês)
+// e Cadastros (contas bancárias e plano de contas). Ver inc/caixa.php.
+
+// Unidade escolhida (fica guardada enquanto navega pelas telas do caixa)
+function caixa_unidade(): string
+{
+    if (isset($_GET['un'])) {
+        $_SESSION['caixa_un'] = isset(DH_CAIXA_UNIDADES[$_GET['un']]) ? $_GET['un'] : '';
+    }
+    return (string) ($_SESSION['caixa_un'] ?? '');
+}
+
+function caixa_mes_param(): string
+{
+    $m = (string) ($_GET['mes'] ?? '');
+    return preg_match('/^\d{4}-\d{2}$/', $m) ? $m : date('Y-m');
+}
+
+function caixa_valor_post(string $campo): float
+{
+    return (float) dh_valor($_POST[$campo] ?? '');
+}
+
+function caixa_data_post(string $campo, string $padrao = ''): string
+{
+    $d = (string) ($_POST[$campo] ?? '');
+    return preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && strtotime($d) ? $d : $padrao;
+}
+
+function caixa_txt(string $campo, int $max = 120): string
+{
+    return mb_substr(trim(str_replace(["\r", "\n"], ' ', (string) ($_POST[$campo] ?? ''))), 0, $max);
+}
+
+function caixa_voltar(): string
+{
+    $v = (string) ($_POST['voltar'] ?? '');
+    return preg_match('#^\./\?acao=caixa[\w&=%.+-]*$#', $v) ? $v : './?acao=caixa-diario';
+}
+
+function caixa_acao(string $acao): bool
+{
+    global $usuario, $telaErro;
+    switch ($acao) {
+        case 'caixa':
+        case 'caixa-diario':
+        case 'caixa-fluxo':
+        case 'caixa-cadastros':
+        case 'caixa-lancamento':
+            exigir('caixa');
+            return true;
+
+        case 'caixa-salvar':
+            // Novo lançamento (entrada, saída, transferência; único, repetido ou parcelado) ou edição de um
+            exigir_post();
+            exigir('caixa');
+            $telaErro = 'caixa-lancamento';
+            $tipo = (string) ($_POST['tipo'] ?? '');
+            $id = (string) ($_POST['id'] ?? '');
+            $valor = caixa_valor_post('valor');
+            $data = caixa_data_post('data');
+            $hist = caixa_txt('historico', 160);
+            if ($valor <= 0) {
+                throw new RuntimeException('Escreva o valor (ex.: 150,00).');
+            }
+            if ($data === '') {
+                throw new RuntimeException('Escolha a data.');
+            }
+            $quem = ['por' => $usuario['nome'], 'em' => date('Y-m-d H:i:s')];
+            if ($tipo === 'transferencia') {
+                $de = (string) ($_POST['conta'] ?? '');
+                $para = (string) ($_POST['conta_destino'] ?? '');
+                $msg = dh_caixa_alterar(function (array &$c) use ($de, $para, $valor, $data, $hist, $quem) {
+                    if (!dh_caixa_conta($c, $de) || !dh_caixa_conta($c, $para) || $de === $para) {
+                        throw new RuntimeException('Escolha a conta de onde sai e a conta para onde vai (precisam ser diferentes).');
+                    }
+                    $par = dh_id_novo('t');
+                    $base = ['cod' => DH_CAIXA_TRANSF, 'historico' => $hist !== '' ? $hist : 'Transferência', 'pessoa' => '', 'centro' => '', 'valor' => $valor, 'data' => $data,
+                        'pago' => true, 'data_pago' => $data, 'valor_pago' => $valor, 'transf' => $par, 'criado_por' => $quem['por'], 'criado_em' => $quem['em']];
+                    $c['lancamentos'][] = $base + ['id' => dh_id_novo('l'), 'tipo' => 'saida', 'conta' => $de];
+                    $c['lancamentos'][] = $base + ['id' => dh_id_novo('l'), 'tipo' => 'entrada', 'conta' => $para];
+                    return 'Transferência de ' . dh_moeda($valor) . ' lançada.';
+                });
+                ir('./?acao=caixa-diario&mes=' . substr($data, 0, 7), $msg);
+            }
+            if (!in_array($tipo, ['entrada', 'saida'], true)) {
+                throw new RuntimeException('Escolha se é entrada ou saída.');
+            }
+            $cod = (string) ($_POST['cod'] ?? '');
+            $conta = (string) ($_POST['conta'] ?? '');
+            $pago = !empty($_POST['pago']);
+            $dados = ['tipo' => $tipo, 'conta' => $conta, 'cod' => $cod, 'historico' => $hist, 'pessoa' => caixa_txt('pessoa', 80),
+                'centro' => in_array($_POST['centro'] ?? '', DH_CAIXA_CENTROS, true) ? $_POST['centro'] : '', 'valor' => $valor, 'data' => $data,
+                'pago' => $pago, 'data_pago' => $pago ? caixa_data_post('data_pago', $data) : '', 'valor_pago' => $pago ? (caixa_valor_post('valor_pago') ?: $valor) : 0];
+            $repetir = (string) ($_POST['repetir'] ?? 'unico');
+            $vezes = max(1, min(120, (int) ($_POST['vezes'] ?? 1)));
+            $proximos = !empty($_POST['proximos']);
+            $msg = dh_caixa_alterar(function (array &$c) use ($id, $dados, $repetir, $vezes, $proximos, $quem) {
+                if (!dh_caixa_conta($c, $dados['conta'])) {
+                    throw new RuntimeException('Escolha a conta (banco ou caixa).');
+                }
+                if (!isset(dh_caixa_folhas($c, null, false)[$dados['cod']]) || dh_caixa_tipo_do_cod($dados['cod']) !== $dados['tipo']) {
+                    throw new RuntimeException('Escolha a categoria.');
+                }
+                if ($id !== '') {
+                    $i = dh_caixa_indice($c, $id);
+                    if ($i === null || !empty($c['lancamentos'][$i]['excluido_em'])) {
+                        throw new RuntimeException('Esse lançamento não existe mais.');
+                    }
+                    $velho = $c['lancamentos'][$i];
+                    $c['lancamentos'][$i] = array_merge($velho, $dados, ['alterado_por' => $quem['por'], 'alterado_em' => $quem['em']]);
+                    $n = 0;
+                    // Também nos próximos da mesma série (mesmos campos, sem mexer em datas nem no que já foi pago)
+                    if ($proximos && !empty($velho['serie'])) {
+                        foreach ($c['lancamentos'] as $j => $l) {
+                            if ($j !== $i && ($l['serie'] ?? '') === $velho['serie'] && empty($l['excluido_em']) && empty($l['pago']) && $l['data'] > $velho['data']) {
+                                $c['lancamentos'][$j] = array_merge($l, array_intersect_key($dados, array_flip(['conta', 'cod', 'historico', 'pessoa', 'centro', 'valor'])), ['alterado_por' => $quem['por'], 'alterado_em' => $quem['em']]);
+                                $n++;
+                            }
+                        }
+                    }
+                    return 'Lançamento alterado' . ($n ? ' (e mais ' . $n . ' da série)' : '') . '.';
+                }
+                $n = $repetir === 'unico' ? 1 : $vezes;
+                $serie = $n > 1 ? dh_id_novo('s') : '';
+                $dia = (int) substr($dados['data'], 8, 2);
+                // Parcelado: divide o valor (a diferença de centavos vai na 1ª parcela)
+                $parcela = $repetir === 'parcelado' ? floor($dados['valor'] / $n * 100) / 100 : $dados['valor'];
+                for ($k = 0; $k < $n; $k++) {
+                    $l = $dados;
+                    $l['data'] = dh_caixa_somar_meses($dados['data'], $k, $dia);
+                    $l['valor'] = $repetir === 'parcelado' ? ($k === 0 ? round($dados['valor'] - $parcela * ($n - 1), 2) : $parcela) : $dados['valor'];
+                    if ($k > 0) {
+                        $l['pago'] = false;
+                        $l['data_pago'] = '';
+                        $l['valor_pago'] = 0;
+                    } elseif ($l['pago'] && $repetir === 'parcelado' && $l['valor_pago'] == $dados['valor']) {
+                        $l['valor_pago'] = $l['valor'];
+                    }
+                    $c['lancamentos'][] = $l + ['id' => dh_id_novo('l'), 'serie' => $serie, 'parcela' => $n > 1 ? $k + 1 : 0, 'parcelas' => $n > 1 ? $n : 0,
+                        'criado_por' => $quem['por'], 'criado_em' => $quem['em']];
+                }
+                return $n > 1 ? $n . ' lançamentos criados (' . ($repetir === 'parcelado' ? 'parcelas' : 'todo mês') . ').' : 'Lançamento salvo.';
+            });
+            ir(caixa_voltar(), $msg);
+
+        case 'caixa-pagar':
+            // ✅ Marcar como pago/recebido hoje, com o valor previsto (ou desfazer)
+            exigir_post();
+            exigir('caixa');
+            $id = (string) ($_POST['id'] ?? '');
+            $desfazer = !empty($_POST['desfazer']);
+            $msg = dh_caixa_alterar(function (array &$c) use ($id, $desfazer, $usuario) {
+                $i = dh_caixa_indice($c, $id);
+                if ($i === null) {
+                    throw new RuntimeException('Esse lançamento não existe mais.');
+                }
+                $l = &$c['lancamentos'][$i];
+                if ($desfazer) {
+                    $l['pago'] = false;
+                    $l['data_pago'] = '';
+                    $l['valor_pago'] = 0;
+                } else {
+                    $l['pago'] = true;
+                    $l['data_pago'] = date('Y-m-d');
+                    $l['valor_pago'] = $l['valor'];
+                }
+                $l['alterado_por'] = $usuario['nome'];
+                $l['alterado_em'] = date('Y-m-d H:i:s');
+                $ent = $l['tipo'] === 'entrada';
+                return ($l['historico'] !== '' ? $l['historico'] : 'Lançamento') . ': ' . ($desfazer ? 'voltou para ' . ($ent ? 'a receber' : 'a pagar') : ($ent ? 'recebido' : 'pago') . ' hoje') . '.';
+            });
+            ir(caixa_voltar(), $msg);
+
+        case 'caixa-excluir':
+            // Vai para a lixeira (dá para recuperar); transferência apaga as duas pontas
+            exigir_post();
+            exigir('caixa');
+            $id = (string) ($_POST['id'] ?? '');
+            $proximos = !empty($_POST['proximos']);
+            $msg = dh_caixa_alterar(function (array &$c) use ($id, $proximos, $usuario) {
+                $i = dh_caixa_indice($c, $id);
+                if ($i === null) {
+                    throw new RuntimeException('Esse lançamento não existe mais.');
+                }
+                $alvo = $c['lancamentos'][$i];
+                $n = 0;
+                foreach ($c['lancamentos'] as $j => $l) {
+                    $mesmo = $j === $i || (!empty($alvo['transf']) && ($l['transf'] ?? '') === $alvo['transf'])
+                        || ($proximos && !empty($alvo['serie']) && ($l['serie'] ?? '') === $alvo['serie'] && empty($l['pago']) && $l['data'] > $alvo['data']);
+                    if ($mesmo && empty($l['excluido_em'])) {
+                        $c['lancamentos'][$j]['excluido_em'] = date('Y-m-d H:i:s');
+                        $c['lancamentos'][$j]['excluido_por'] = $usuario['nome'];
+                        $n++;
+                    }
+                }
+                return $n > 1 && empty($alvo['transf']) ? $n . ' lançamentos apagados.' : 'Lançamento apagado.';
+            });
+            ir(caixa_voltar(), $msg);
+
+        case 'caixa-recuperar':
+            exigir_post();
+            exigir('caixa');
+            $id = (string) ($_POST['id'] ?? '');
+            dh_caixa_alterar(function (array &$c) use ($id) {
+                $i = dh_caixa_indice($c, $id);
+                if ($i === null) {
+                    return;
+                }
+                $t = $c['lancamentos'][$i]['transf'] ?? '';
+                foreach ($c['lancamentos'] as $j => $l) {
+                    if ($j === $i || ($t !== '' && ($l['transf'] ?? '') === $t)) {
+                        unset($c['lancamentos'][$j]['excluido_em'], $c['lancamentos'][$j]['excluido_por']);
+                    }
+                }
+            });
+            ir('./?acao=caixa-diario&ver=lixeira', 'Lançamento recuperado.');
+
+        case 'caixa-conta-salvar':
+            exigir_post();
+            exigir('caixa');
+            $telaErro = 'caixa-cadastros';
+            $id = (string) ($_POST['id'] ?? '');
+            $nome = caixa_txt('nome', 60);
+            if ($nome === '') {
+                throw new RuntimeException('Escreva o nome da conta (ex.: Itaú Aldeota, Caixa do bar).');
+            }
+            $dados = ['nome' => $nome, 'unidade' => isset(DH_CAIXA_UNIDADES[$_POST['unidade'] ?? '']) ? $_POST['unidade'] : array_key_first(DH_CAIXA_UNIDADES),
+                'saldo_inicial' => (float) str_replace(',', '.', str_replace('.', '', preg_replace('/[^\d,.-]/', '', (string) ($_POST['saldo_inicial'] ?? '')) ?: '0')),
+                'data_saldo' => caixa_data_post('data_saldo', date('Y-m-d')), 'ativa' => empty($_POST['inativa'])];
+            dh_caixa_alterar(function (array &$c) use ($id, $dados) {
+                foreach ($c['contas'] as $k => $x) {
+                    if ($x['id'] === $id) {
+                        $c['contas'][$k] = array_merge($x, $dados);
+                        return;
+                    }
+                }
+                $c['contas'][] = $dados + ['id' => dh_id_novo('c')];
+            });
+            ir('./?acao=caixa-cadastros', 'Conta ' . $nome . ' salva.');
+
+        case 'caixa-conferir':
+            // Conferência com o banco: o saldo que o banco mostra x o do sistema
+            exigir_post();
+            exigir('caixa');
+            $id = (string) ($_POST['conta'] ?? '');
+            $banco = (float) str_replace(',', '.', str_replace('.', '', preg_replace('/[^\d,.-]/', '', (string) ($_POST['saldo_banco'] ?? '')) ?: '0'));
+            $msg = dh_caixa_alterar(function (array &$c) use ($id, $banco, $usuario) {
+                $conta = dh_caixa_conta($c, $id);
+                if (!$conta) {
+                    throw new RuntimeException('Conta não encontrada.');
+                }
+                $sist = dh_caixa_saldo($c, $conta, date('Y-m-d'));
+                $c['conferencias'][] = ['conta' => $id, 'data' => date('Y-m-d'), 'saldo_banco' => $banco, 'saldo_sistema' => $sist, 'por' => $usuario['nome'], 'em' => date('Y-m-d H:i:s')];
+                $dif = round($banco - $sist, 2);
+                return abs($dif) < 0.01 ? $conta['nome'] . ': confere com o banco. ✅' : $conta['nome'] . ': diferença de ' . dh_moeda(abs($dif)) . ($dif > 0 ? ' a mais no banco (falta lançar alguma entrada?)' : ' a menos no banco (falta lançar alguma saída?)') . '.';
+            });
+            ir('./?acao=caixa', $msg);
+
+        case 'caixa-plano-salvar':
+            // Renomear / desativar uma conta do plano, ou incluir uma nova dentro de um grupo
+            exigir_post();
+            exigir('caixa');
+            $telaErro = 'caixa-cadastros';
+            $cod = (string) ($_POST['cod'] ?? '');
+            $pai = (string) ($_POST['pai'] ?? '');
+            $nome = caixa_txt('nome', 80);
+            if ($nome === '') {
+                throw new RuntimeException('Escreva o nome da categoria.');
+            }
+            $msg = dh_caixa_alterar(function (array &$c) use ($cod, $pai, $nome) {
+                if ($pai !== '') {
+                    $mapa = dh_caixa_plano_mapa($c);
+                    if (!isset($mapa[$pai]) || substr_count($pai, '.') > 1) {
+                        throw new RuntimeException('Grupo não encontrado.');
+                    }
+                    $maior = 0;
+                    foreach ($mapa as $k => $_) {
+                        if (preg_match('/^' . preg_quote($pai, '/') . '\.(\d+)$/', (string) $k, $m)) {
+                            $maior = max($maior, (int) $m[1]);
+                        }
+                    }
+                    $novo = $pai . '.' . ($maior + 1);
+                    $c['plano'][] = ['cod' => $novo, 'nome' => $nome, 'ativo' => true];
+                    return 'Categoria ' . $nome . ' incluída.';
+                }
+                foreach ($c['plano'] as $k => $p) {
+                    if ($p['cod'] === $cod) {
+                        $c['plano'][$k]['nome'] = $nome;
+                        $c['plano'][$k]['ativo'] = empty($_POST['inativa']);
+                        return 'Categoria ' . $nome . ' salva.';
+                    }
+                }
+                throw new RuntimeException('Categoria não encontrada.');
+            });
+            ir('./?acao=caixa-cadastros#plano', $msg);
+
+        case 'caixa-exportar':
+            // Planilha (abre no Excel) dos lançamentos do mês
+            exigir('caixa');
+            $c = dh_caixa();
+            $mes = caixa_mes_param();
+            $un = caixa_unidade();
+            $n = fn($v) => number_format((float) $v, 2, ',', '.');
+            $out = fopen('php://temp', 'w+');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['Vencimento', 'Pago em', 'Tipo', 'Categoria', 'Código', 'Descrição', 'Fornecedor / cliente', 'Centro de custo', 'Conta', 'Unidade', 'Valor previsto', 'Valor pago', 'Situação', 'Parcela'], ';');
+            foreach (caixa_lista($c, $mes, 'todos', '', '', $un) as $l) {
+                $conta = dh_caixa_conta($c, $l['conta']);
+                fputcsv($out, [date('d/m/Y', strtotime($l['data'])), $l['pago'] ? date('d/m/Y', strtotime($l['data_pago'])) : '', $l['tipo'] === 'entrada' ? 'Entrada' : 'Saída',
+                    dh_caixa_nome_cod($c, $l['cod']), $l['cod'], $l['historico'], $l['pessoa'], $l['centro'], $conta['nome'] ?? '', DH_CAIXA_UNIDADES[$conta['unidade'] ?? ''] ?? '',
+                    $n(($l['tipo'] === 'saida' ? -1 : 1) * $l['valor']), $l['pago'] ? $n(($l['tipo'] === 'saida' ? -1 : 1) * $l['valor_pago']) : '', dh_caixa_status_rotulo($l),
+                    !empty($l['parcelas']) ? $l['parcela'] . ' de ' . $l['parcelas'] : ''], ';');
+            }
+            rewind($out);
+            header('Content-Type: text/csv; charset=utf-8');
+            header('Content-Disposition: attachment; filename="caixa-' . $mes . '.csv"');
+            header('Cache-Control: private, no-store');
+            echo stream_get_contents($out);
+            exit;
+    }
+    return false;
+}
+
+// Lançamentos de um mês (pela data que conta: a do pagamento ou o vencimento), já filtrados
+function caixa_lista(array $c, string $mes, string $ver, string $conta, string $busca, string $un): array
+{
+    $hoje = date('Y-m-d');
+    $contasUn = $un === '' ? null : array_column(array_filter($c['contas'], fn($x) => $x['unidade'] === $un), 'id');
+    $r = [];
+    foreach ($c['lancamentos'] as $l) {
+        $l += ['serie' => '', 'parcela' => 0, 'parcelas' => 0, 'transf' => '', 'pessoa' => '', 'centro' => '', 'historico' => ''];
+        if ($ver === 'lixeira') {
+            if (!empty($l['excluido_em'])) {
+                $r[] = $l;
+            }
+            continue;
+        }
+        if (!empty($l['excluido_em'])) {
+            continue;
+        }
+        $st = dh_caixa_status($l, $hoje);
+        // Atrasados aparecem todos, de qualquer mês
+        if ($ver === 'atrasados') {
+            if ($st !== 'atrasado') {
+                continue;
+            }
+        } elseif (substr(dh_caixa_data($l), 0, 7) !== $mes) {
+            continue;
+        }
+        $ok = match ($ver) {
+            'pagar' => $l['tipo'] === 'saida' && $st !== 'pago' && $l['cod'] !== DH_CAIXA_TRANSF,
+            'receber' => $l['tipo'] === 'entrada' && $st !== 'pago' && $l['cod'] !== DH_CAIXA_TRANSF,
+            'pagos' => $st === 'pago',
+            default => true,
+        };
+        if (!$ok || ($conta !== '' && $l['conta'] !== $conta) || ($contasUn !== null && !in_array($l['conta'], $contasUn, true))) {
+            continue;
+        }
+        if ($busca !== '' && !str_contains(dh_sem_acento(mb_strtolower($l['historico'] . ' ' . $l['pessoa'] . ' ' . dh_caixa_nome_cod($c, $l['cod']))), dh_sem_acento(mb_strtolower($busca)))) {
+            continue;
+        }
+        $r[] = $l;
+    }
+    usort($r, fn($a, $b) => [dh_caixa_data($a), $a['criado_em'] ?? ''] <=> [dh_caixa_data($b), $b['criado_em'] ?? '']);
+    return $r;
+}
+
+function caixa_tela(string $tela): bool
+{
+    $telas = ['caixa' => 'caixa_tela_painel', 'caixa-diario' => 'caixa_tela_diario', 'caixa-fluxo' => 'caixa_tela_fluxo', 'caixa-cadastros' => 'caixa_tela_cadastros', 'caixa-lancamento' => 'caixa_tela_lancamento'];
+    if (!isset($telas[$tela])) {
+        return false;
+    }
+    $telas[$tela]();
+    return true;
+}
+
+// Topo de todas as telas do caixa: abas, unidade e os botões de lançar
+function caixa_topo(string $ativa, string $titulo): void
+{
+    $un = caixa_unidade();
+    $abas = ['caixa' => ['Painel', '📊'], 'caixa-diario' => ['Lançamentos', '📒'], 'caixa-fluxo' => ['Fluxo de caixa', '📈'], 'caixa-cadastros' => ['Contas e categorias', '⚙️']];
+    $aqui = './?acao=' . $ativa . (isset($_GET['mes']) ? '&mes=' . rawurlencode((string) $_GET['mes']) : '') . (isset($_GET['ano']) ? '&ano=' . rawurlencode((string) $_GET['ano']) : '');
+    ?>
+      <nav class="abas-icones" aria-label="Caixa">
+        <?php foreach ($abas as $a => [$rot, $ic]): ?><a href="./?acao=<?= $a ?>" class="<?= $a === $ativa ? 'ativo' : '' ?>"><span aria-hidden="true"><?= $ic ?></span><?= e($rot) ?></a><?php endforeach; ?>
+      </nav>
+      <h1><?= e($titulo) ?></h1>
+      <div class="cx-lancar">
+        <a class="btn cx-btn-entrada" href="./?acao=caixa-lancamento&amp;tipo=entrada">＋ Entrada</a>
+        <a class="btn cx-btn-saida" href="./?acao=caixa-lancamento&amp;tipo=saida">－ Saída</a>
+        <a class="btn secundario" href="./?acao=caixa-lancamento&amp;tipo=transferencia">⇄ Transferência</a>
+      </div>
+      <p class="chips-comparar cx-unidades" aria-label="Unidade">
+        <a href="<?= e($aqui . '&un=') ?>" class="<?= $un === '' ? 'ativo' : '' ?>">Todas as unidades</a>
+        <?php foreach (DH_CAIXA_UNIDADES as $k => $rot): ?><a href="<?= e($aqui . '&un=' . $k) ?>" class="<?= $un === $k ? 'ativo' : '' ?>"><?= e($rot) ?></a><?php endforeach; ?>
+      </p>
+    <?php
+}
+
+function caixa_sem_contas(array $c): bool
+{
+    if ($c['contas']) {
+        return false;
+    }
+    echo '<div class="aviso cx-comecar"><p><b>Para começar, cadastre as contas</b> (cada banco e o caixa em dinheiro), com o saldo de hoje.</p><p><a class="btn primario" href="./?acao=caixa-cadastros">Cadastrar as contas</a></p></div>';
+    return true;
+}
+
+// Uma linha de lançamento (lista do livro diário e do painel), com os botões grandes
+function caixa_linha(array $c, array $l, string $voltar): void
+{
+    global $csrf;
+    $l += ['serie' => '', 'parcela' => 0, 'parcelas' => 0, 'transf' => '', 'pessoa' => '', 'centro' => '', 'historico' => ''];
+    $st = dh_caixa_status($l);
+    $ent = $l['tipo'] === 'entrada';
+    $conta = dh_caixa_conta($c, $l['conta']);
+    $d = dh_caixa_data($l);
+    $transf = $l['cod'] === DH_CAIXA_TRANSF;
+    ?>
+      <li class="cx-item st-<?= $st ?> <?= $ent ? 'ent' : 'sai' ?>">
+        <span class="cx-data"><strong><?= date('d', strtotime($d)) ?></strong><?= e(mb_substr(DH_MESES[(int) date('n', strtotime($d))], 0, 3)) ?></span>
+        <div class="cx-info">
+          <strong><?= e($l['historico'] !== '' ? $l['historico'] : dh_caixa_nome_cod($c, $l['cod'])) ?><?= $l['parcelas'] ? ' <small>(' . $l['parcela'] . ' de ' . $l['parcelas'] . ')</small>' : '' ?></strong>
+          <span><?= e(dh_caixa_nome_cod($c, $l['cod'])) ?><?= $l['pessoa'] !== '' ? ' · ' . e($l['pessoa']) : '' ?> · <?= e($conta['nome'] ?? '?') ?></span>
+          <?php if (!empty($l['excluido_em'])): ?><small>Apagado em <?= e(date('d/m/Y', strtotime($l['excluido_em']))) ?> por <?= e($l['excluido_por'] ?? '') ?></small>
+          <?php elseif ($st === 'pago' && $l['data_pago'] !== $l['data']): ?><small>Vencimento <?= e(date('d/m', strtotime($l['data']))) ?></small>
+          <?php elseif ($st !== 'pago'): ?><small>Vence <?= e(date('d/m/Y', strtotime($l['data']))) ?></small><?php endif; ?>
+        </div>
+        <div class="cx-valor">
+          <b><?= $ent ? '+' : '−' ?> <?= e(dh_moeda(dh_caixa_valor($l))) ?></b>
+          <?php if (!$transf): ?><em class="tag cx-st-<?= $st ?>"><?= e(dh_caixa_status_rotulo($l)) ?></em><?php else: ?><em class="tag">Transferência</em><?php endif; ?>
+        </div>
+        <div class="cx-botoes">
+          <?php if (!empty($l['excluido_em'])): ?>
+            <form method="post" action="./?acao=caixa-recuperar"><?= $csrf ?><input type="hidden" name="id" value="<?= e($l['id']) ?>"><button class="btn secundario">↩ Recuperar</button></form>
+          <?php else: ?>
+            <?php if ($st !== 'pago'): ?>
+              <form method="post" action="./?acao=caixa-pagar" onsubmit="return confirm('Marcar como <?= $ent ? 'recebido' : 'pago' ?> hoje (<?= e(dh_moeda($l['valor'])) ?>)?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($l['id']) ?>"><input type="hidden" name="voltar" value="<?= e($voltar) ?>"><button class="btn primario">✅ <?= $ent ? 'Recebi' : 'Paguei' ?></button></form>
+            <?php endif; ?>
+            <?php if (!$transf): ?><a class="btn secundario" href="./?acao=caixa-lancamento&amp;id=<?= e($l['id']) ?>&amp;voltar=<?= e(rawurlencode($voltar)) ?>">Editar</a>
+            <?php else: ?><form method="post" action="./?acao=caixa-excluir" onsubmit="return confirm('Apagar esta transferência (as duas contas)?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($l['id']) ?>"><input type="hidden" name="voltar" value="<?= e($voltar) ?>"><button class="btn secundario">Apagar</button></form><?php endif; ?>
+          <?php endif; ?>
+        </div>
+      </li>
+    <?php
+}
+
+// ---- 📊 Painel ----
+function caixa_tela_painel(): void
+{
+    global $csrf;
+    $c = dh_caixa();
+    $un = caixa_unidade();
+    $hoje = date('Y-m-d');
+    caixa_topo('caixa', '💵 Caixa');
+    if (caixa_sem_contas($c)) {
+        return;
+    }
+    $contas = dh_caixa_contas_ativas($c, $un);
+    $saldos = [];
+    foreach ($contas as $x) {
+        $saldos[$x['id']] = dh_caixa_saldo($c, $x, $hoje);
+    }
+    $ids = array_column($un === '' ? $c['contas'] : array_filter($c['contas'], fn($x) => $x['unidade'] === $un), 'id');
+    $abertos = array_filter(dh_caixa_ativos($c), fn($l) => empty($l['pago']) && $l['cod'] !== DH_CAIXA_TRANSF && in_array($l['conta'], $ids, true));
+    $semana = date('Y-m-d', strtotime('+7 days'));
+    $soma = fn(array $ls, string $tipo) => array_sum(array_map(fn($l) => (float) $l['valor'], array_filter($ls, fn($l) => $l['tipo'] === $tipo)));
+    $atras = array_filter($abertos, fn($l) => $l['data'] < $hoje);
+    $deHoje = array_filter($abertos, fn($l) => $l['data'] === $hoje);
+    $prox = array_filter($abertos, fn($l) => $l['data'] > $hoje && $l['data'] <= $semana);
+    $mes = date('Y-m');
+    $dre = dh_caixa_dre(dh_caixa_realizado_por_cod($c, $mes, $un));
+    $dreAnt = dh_caixa_dre(dh_caixa_realizado_por_cod($c, date('Y-m', strtotime('first day of last month')), $un));
+    $ultimaConf = [];
+    foreach ($c['conferencias'] as $cf) {
+        $ultimaConf[$cf['conta']] = $cf;
+    }
+    ?>
+      <section class="cx-saldo-total">
+        <span>Saldo hoje<?= $un !== '' ? ' · ' . e(DH_CAIXA_UNIDADES[$un]) : '' ?></span>
+        <strong class="<?= array_sum($saldos) < 0 ? 'neg' : '' ?>"><?= e(dh_moeda(array_sum($saldos))) ?></strong>
+      </section>
+      <ul class="cx-contas">
+        <?php foreach ($contas as $x): $cf = $ultimaConf[$x['id']] ?? null; ?>
+          <li>
+            <span><?= e($x['nome']) ?> <small><?= e(DH_CAIXA_UNIDADES[$x['unidade']] ?? '') ?></small></span>
+            <b class="<?= $saldos[$x['id']] < 0 ? 'neg' : '' ?>"><?= e(dh_moeda($saldos[$x['id']])) ?></b>
+            <details class="cx-conferir"><summary class="btn secundario">Conferir com o banco</summary>
+              <form method="post" action="./?acao=caixa-conferir"><?= $csrf ?><input type="hidden" name="conta" value="<?= e($x['id']) ?>">
+                <label>Quanto o banco mostra hoje? (R$)<input name="saldo_banco" inputmode="decimal" required placeholder="ex.: 1.250,00"></label>
+                <button class="btn primario">Conferir</button>
+              </form>
+              <?php if ($cf): $dif = round($cf['saldo_banco'] - $cf['saldo_sistema'], 2); ?><small>Última conferência: <?= e(date('d/m', strtotime($cf['data']))) ?> · <?= abs($dif) < 0.01 ? 'conferiu ✅' : 'diferença de ' . e(dh_moeda(abs($dif))) ?></small><?php endif; ?>
+            </details>
+          </li>
+        <?php endforeach; ?>
+      </ul>
+
+      <h2>A pagar e a receber</h2>
+      <div class="cx-agenda">
+        <a href="./?acao=caixa-diario&amp;ver=atrasados" class="cx-quadro<?= $atras ? ' alerta' : '' ?>"><span>Atrasados</span><b class="<?= $soma($atras, 'saida') > 0 ? '' : 'zero' ?>">− <?= e(dh_moeda($soma($atras, 'saida'))) ?></b><small>+ <?= e(dh_moeda($soma($atras, 'entrada'))) ?> a receber · <?= count($atras) ?> lançamento(s)</small></a>
+        <a href="./?acao=caixa-diario&amp;ver=pagar" class="cx-quadro"><span>Hoje</span><b class="<?= $soma($deHoje, 'saida') > 0 ? '' : 'zero' ?>">− <?= e(dh_moeda($soma($deHoje, 'saida'))) ?></b><small>+ <?= e(dh_moeda($soma($deHoje, 'entrada'))) ?> a receber</small></a>
+        <a href="./?acao=caixa-diario&amp;ver=pagar" class="cx-quadro"><span>Próximos 7 dias</span><b class="<?= $soma($prox, 'saida') > 0 ? '' : 'zero' ?>">− <?= e(dh_moeda($soma($prox, 'saida'))) ?></b><small>+ <?= e(dh_moeda($soma($prox, 'entrada'))) ?> a receber</small></a>
+      </div>
+      <?php $lista = array_merge($atras, $deHoje, $prox); usort($lista, fn($a, $b) => strcmp($a['data'], $b['data'])); ?>
+      <?php if ($lista): ?>
+        <ul class="cx-lista"><?php foreach (array_slice($lista, 0, 15) as $l) { caixa_linha($c, $l, './?acao=caixa'); } ?></ul>
+        <?php if (count($lista) > 15): ?><p><a href="./?acao=caixa-diario&amp;ver=pagar">Ver todos</a></p><?php endif; ?>
+      <?php else: ?><p class="dica">Nada atrasado nem vencendo nos próximos 7 dias.</p><?php endif; ?>
+
+      <h2>Resultado de <?= e(mb_strtolower(DH_MESES[(int) date('n')])) ?> até hoje</h2>
+      <div class="grade-metricas tres receita-metricas">
+        <div class="cartao-metrica"><span>Recebido</span><strong><?= e(dh_moeda($dre['receita'] + max(0, $dre['noe']))) ?></strong><small>Mês passado: <?= e(dh_moeda($dreAnt['receita'])) ?> de receita</small></div>
+        <div class="cartao-metrica"><span>Gasto</span><strong><?= e(dh_moeda($dre['cv'] + $dre['df'] + $dre['inv'])) ?></strong><small>Mês passado: <?= e(dh_moeda($dreAnt['cv'] + $dreAnt['df'] + $dreAnt['inv'])) ?></small></div>
+        <div class="cartao-metrica"><span>Lucro operacional</span><strong class="<?= $dre['lo'] < 0 ? 'neg' : 'pos' ?>"><?= e(dh_moeda($dre['lo'])) ?></strong><small><?= $dre['receita'] > 0 ? e(dh_num(round($dre['lo'] / $dre['receita'] * 100, 1))) . '% da receita' : 'sem receita lançada' ?></small></div>
+      </div>
+      <p><a class="btn secundario" href="./?acao=caixa-fluxo">Ver o fluxo de caixa completo</a></p>
+    <?php
+}
+
+// ---- 📒 Lançamentos (livro diário) ----
+function caixa_tela_diario(): void
+{
+    $c = dh_caixa();
+    $un = caixa_unidade();
+    $mes = caixa_mes_param();
+    $ver = in_array($_GET['ver'] ?? '', ['pagar', 'receber', 'atrasados', 'pagos', 'lixeira'], true) ? $_GET['ver'] : 'todos';
+    $conta = (string) ($_GET['conta'] ?? '');
+    $busca = trim((string) ($_GET['q'] ?? ''));
+    caixa_topo('caixa-diario', '📒 Lançamentos');
+    if (caixa_sem_contas($c)) {
+        return;
+    }
+    $lista = caixa_lista($c, $mes, $ver, $conta, $busca, $un);
+    $todosMes = caixa_lista($c, $mes, 'todos', $conta, '', $un);
+    $sem = fn($ls) => array_filter($ls, fn($l) => $l['cod'] !== DH_CAIXA_TRANSF);
+    $ent = array_sum(array_map('dh_caixa_valor', array_filter($sem($todosMes), fn($l) => $l['tipo'] === 'entrada')));
+    $sai = array_sum(array_map('dh_caixa_valor', array_filter($sem($todosMes), fn($l) => $l['tipo'] === 'saida')));
+    $qs = fn(array $mudar) => './?' . http_build_query(array_merge(['acao' => 'caixa-diario', 'mes' => $mes, 'ver' => $ver, 'conta' => $conta, 'q' => $busca], $mudar));
+    $voltar = $qs([]);
+    $ant = date('Y-m', strtotime($mes . '-01 -1 month'));
+    $prox = date('Y-m', strtotime($mes . '-01 +1 month'));
+    ?>
+      <?php if (!in_array($ver, ['atrasados', 'lixeira'], true)): ?>
+        <div class="mes-nav cal-nav">
+          <a class="btn mes-btn" href="<?= e($qs(['mes' => $ant])) ?>">‹ <?= e(mb_substr(DH_MESES[(int) substr($ant, 5, 2)], 0, 3)) ?></a>
+          <strong><?= e(DH_MESES[(int) substr($mes, 5, 2)]) ?> <small><?= e(substr($mes, 0, 4)) ?></small></strong>
+          <a class="btn mes-btn" href="<?= e($qs(['mes' => $prox])) ?>"><?= e(mb_substr(DH_MESES[(int) substr($prox, 5, 2)], 0, 3)) ?> ›</a>
+        </div>
+        <div class="grade-metricas tres receita-metricas">
+          <div class="cartao-metrica"><span>Entradas</span><strong class="pos"><?= e(dh_moeda($ent)) ?></strong><small>recebidas e a receber</small></div>
+          <div class="cartao-metrica"><span>Saídas</span><strong class="neg"><?= e(dh_moeda($sai)) ?></strong><small>pagas e a pagar</small></div>
+          <div class="cartao-metrica"><span>Resultado</span><strong class="<?= $ent - $sai < 0 ? 'neg' : 'pos' ?>"><?= e(dh_moeda($ent - $sai)) ?></strong><small>sem transferências</small></div>
+        </div>
+      <?php endif; ?>
+      <p class="chips-comparar">
+        <?php foreach (['todos' => 'Todos', 'pagar' => 'A pagar', 'receber' => 'A receber', 'atrasados' => '⚠ Atrasados', 'pagos' => 'Pagos e recebidos', 'lixeira' => '🗑 Apagados'] as $k => $rot): ?>
+          <a href="<?= e($qs(['ver' => $k])) ?>" class="<?= $ver === $k ? 'ativo' : '' ?>"><?= e($rot) ?></a>
+        <?php endforeach; ?>
+      </p>
+      <form class="cx-filtros" method="get">
+        <input type="hidden" name="acao" value="caixa-diario"><input type="hidden" name="mes" value="<?= e($mes) ?>"><input type="hidden" name="ver" value="<?= e($ver) ?>">
+        <select name="conta" aria-label="Conta" onchange="this.form.submit()"><option value="">Todas as contas</option><?php foreach ($c['contas'] as $x): ?><option value="<?= e($x['id']) ?>" <?= $conta === $x['id'] ? 'selected' : '' ?>><?= e($x['nome']) ?></option><?php endforeach; ?></select>
+        <input type="search" name="q" value="<?= e($busca) ?>" placeholder="Buscar (descrição, fornecedor, categoria)" aria-label="Buscar">
+        <button class="btn secundario">Buscar</button>
+      </form>
+      <?php if (!$lista): ?><p class="dica"><?= $ver === 'lixeira' ? 'Nenhum lançamento apagado.' : 'Nenhum lançamento aqui.' ?></p><?php endif; ?>
+      <ul class="cx-lista"><?php foreach ($ver === 'lixeira' ? array_reverse($lista) : $lista as $l) { caixa_linha($c, $l, $voltar); } ?></ul>
+      <?php if ($lista && $ver !== 'lixeira'): ?><p><a class="btn secundario" href="./?acao=caixa-exportar&amp;mes=<?= e($mes) ?>">⬇ Baixar planilha do mês</a></p><?php endif; ?>
+    <?php
+}
+
+// ---- Formulário de lançamento (página própria, campos grandes) ----
+function caixa_tela_lancamento(): void
+{
+    global $csrf;
+    $c = dh_caixa();
+    $id = (string) ($_GET['id'] ?? $_POST['id'] ?? '');
+    $l = null;
+    if ($id !== '' && ($i = dh_caixa_indice($c, $id)) !== null) {
+        $l = $c['lancamentos'][$i] + ['serie' => '', 'pessoa' => '', 'centro' => '', 'historico' => ''];
+    }
+    // Depois de um erro, volta com o que foi digitado
+    $p = $_SERVER['REQUEST_METHOD'] === 'POST' ? $_POST : [];
+    $tipo = (string) ($p['tipo'] ?? ($l['tipo'] ?? ($_GET['tipo'] ?? 'saida')));
+    if (!in_array($tipo, ['entrada', 'saida', 'transferencia'], true)) {
+        $tipo = 'saida';
+    }
+    $v = fn(string $k, $padrao = '') => $p ? (string) ($p[$k] ?? '') : (string) ($l[$k] ?? $padrao);
+    $voltar = (string) ($_GET['voltar'] ?? $p['voltar'] ?? '');
+    if (!preg_match('#^\./\?acao=caixa[\w&=%.+-]*$#', $voltar)) {
+        $voltar = './?acao=caixa-diario';
+    }
+    $un = caixa_unidade();
+    $contas = dh_caixa_contas_ativas($c);
+    usort($contas, fn($a, $b) => [$un !== '' && $a['unidade'] !== $un, $a['nome']] <=> [$un !== '' && $b['unidade'] !== $un, $b['nome']]);
+    $mapa = dh_caixa_plano_mapa($c);
+    $folhas = dh_caixa_folhas($c);
+    if ($l && !isset($folhas[$l['cod']]) && isset($mapa[$l['cod']])) {
+        $folhas[$l['cod']] = $mapa[$l['cod']];
+    }
+    $pessoas = array_values(array_unique(array_filter(array_column($c['lancamentos'], 'pessoa'))));
+    sort($pessoas);
+    $pago = $p ? !empty($p['pago']) : ($l ? !empty($l['pago']) : true);
+    $serieN = $l && $l['serie'] !== '' ? count(array_filter($c['lancamentos'], fn($x) => ($x['serie'] ?? '') === $l['serie'] && empty($x['excluido_em']) && empty($x['pago']) && $x['data'] > $l['data'])) : 0;
+    $valorTxt = fn($x) => $x === '' || $x === null ? '' : (is_numeric($x) ? number_format((float) $x, 2, ',', '.') : (string) $x);
+    ?>
+      <p><a href="<?= e($voltar) ?>">‹ Voltar</a></p>
+      <h1><?= $l ? 'Editar lançamento' : 'Novo lançamento' ?></h1>
+      <?php if (!$contas): caixa_sem_contas(['contas' => []]); return; endif; ?>
+      <form method="post" action="./?acao=caixa-salvar" class="form-cerveja cx-form" id="cx-form">
+        <?= $csrf ?><input type="hidden" name="id" value="<?= e($l['id'] ?? '') ?>"><input type="hidden" name="voltar" value="<?= e($voltar) ?>">
+        <?php if (!$l): ?>
+          <fieldset class="cx-tipo"><legend>O que é?</legend>
+            <label class="ent"><input type="radio" name="tipo" value="entrada" <?= $tipo === 'entrada' ? 'checked' : '' ?>> ＋ Entrada <small>(dinheiro que entra)</small></label>
+            <label class="sai"><input type="radio" name="tipo" value="saida" <?= $tipo === 'saida' ? 'checked' : '' ?>> － Saída <small>(conta, compra, pagamento)</small></label>
+            <label><input type="radio" name="tipo" value="transferencia" <?= $tipo === 'transferencia' ? 'checked' : '' ?>> ⇄ Transferência <small>(de uma conta para outra)</small></label>
+          </fieldset>
+        <?php else: ?>
+          <input type="hidden" name="tipo" value="<?= e($tipo) ?>">
+          <p class="cx-tipo-fixo <?= $tipo === 'entrada' ? 'ent' : 'sai' ?>"><?= $tipo === 'entrada' ? '＋ Entrada' : '－ Saída' ?><?= !empty($l['parcelas']) ? ' · parcela ' . $l['parcela'] . ' de ' . $l['parcelas'] : '' ?></p>
+        <?php endif; ?>
+        <label>Valor (R$) <input name="valor" class="cx-valor-campo" inputmode="decimal" required value="<?= e($valorTxt($v('valor'))) ?>" placeholder="0,00" autocomplete="off"></label>
+        <label><span data-so="es">Data de vencimento</span><span data-so="t">Data</span> <input type="date" name="data" required value="<?= e($v('data', date('Y-m-d'))) ?>"></label>
+        <label><span data-so="es">Conta (banco ou caixa)</span><span data-so="t">Sai da conta</span>
+          <select name="conta" required><option value="">Escolha…</option><?php foreach ($contas as $x): ?><option value="<?= e($x['id']) ?>" <?= $v('conta') === $x['id'] ? 'selected' : '' ?>><?= e($x['nome']) ?> (<?= e(DH_CAIXA_UNIDADES[$x['unidade']] ?? '') ?>)</option><?php endforeach; ?></select></label>
+        <label data-so="t">Vai para a conta
+          <select name="conta_destino"><option value="">Escolha…</option><?php foreach ($contas as $x): ?><option value="<?= e($x['id']) ?>" <?= $v('conta_destino') === $x['id'] ? 'selected' : '' ?>><?= e($x['nome']) ?> (<?= e(DH_CAIXA_UNIDADES[$x['unidade']] ?? '') ?>)</option><?php endforeach; ?></select></label>
+        <label data-so="es">Categoria
+          <select name="cod" id="cx-cod"><option value="">Escolha…</option>
+            <?php $grupoAtual = null; foreach ($folhas as $cod => $f): $pai = substr_count($cod, '.') > 1 ? substr($cod, 0, strrpos($cod, '.')) : $cod; ?>
+              <?php if ($pai !== $grupoAtual): ?><?= $grupoAtual !== null ? '</optgroup>' : '' ?><optgroup label="<?= e(($mapa[$pai]['nome'] ?? $pai)) ?>" data-tipo="<?= dh_caixa_tipo_do_cod($cod) ?>"><?php $grupoAtual = $pai; endif; ?>
+              <option value="<?= e($cod) ?>" data-tipo="<?= dh_caixa_tipo_do_cod($cod) ?>" <?= $v('cod') === $cod ? 'selected' : '' ?>><?= e($f['nome']) ?></option>
+            <?php endforeach; ?><?= $grupoAtual !== null ? '</optgroup>' : '' ?>
+          </select></label>
+        <label>Descrição <input name="historico" maxlength="160" value="<?= e($v('historico')) ?>" placeholder="ex.: Conta de luz de dezembro"></label>
+        <label data-so="es">Fornecedor ou cliente <small>(opcional)</small><input name="pessoa" list="cx-pessoas" maxlength="80" value="<?= e($v('pessoa')) ?>" autocomplete="off"></label>
+        <datalist id="cx-pessoas"><?php foreach ($pessoas as $x): ?><option value="<?= e($x) ?>"><?php endforeach; ?></datalist>
+        <label data-so="es">Centro de custo <small>(opcional)</small>
+          <select name="centro"><option value="">—</option><?php foreach (DH_CAIXA_CENTROS as $x): ?><option <?= $v('centro') === $x ? 'selected' : '' ?>><?= e($x) ?></option><?php endforeach; ?></select></label>
+
+        <label class="check cx-pago" data-so="es"><input type="checkbox" name="pago" value="1" <?= $pago ? 'checked' : '' ?>> <span data-so="e">Já recebi</span><span data-so="s">Já paguei</span></label>
+        <div class="cx-pago-campos" data-so="es">
+          <label><span data-so="e">Recebido em</span><span data-so="s">Pago em</span> <input type="date" name="data_pago" value="<?= e($v('data_pago') ?: $v('data', date('Y-m-d'))) ?>"></label>
+          <label><span data-so="e">Valor recebido</span><span data-so="s">Valor pago</span> <small>(em branco = o mesmo; mude se teve juros ou desconto)</small><input name="valor_pago" inputmode="decimal" value="<?= e($l && !empty($l['pago']) && (float) $l['valor_pago'] !== (float) $l['valor'] ? $valorTxt($l['valor_pago']) : ($p['valor_pago'] ?? '')) ?>" placeholder="0,00"></label>
+        </div>
+
+        <?php if (!$l): ?>
+          <fieldset class="cx-repetir" data-so="es"><legend>Repetir?</legend>
+            <label><input type="radio" name="repetir" value="unico" <?= ($p['repetir'] ?? 'unico') === 'unico' ? 'checked' : '' ?>> Só uma vez</label>
+            <label><input type="radio" name="repetir" value="repetido" <?= ($p['repetir'] ?? '') === 'repetido' ? 'checked' : '' ?>> Todo mês, mesmo valor <small>(aluguel, internet)</small></label>
+            <label><input type="radio" name="repetir" value="parcelado" <?= ($p['repetir'] ?? '') === 'parcelado' ? 'checked' : '' ?>> Parcelado <small>(o valor é dividido)</small></label>
+            <label class="cx-vezes">Quantas vezes? <input type="number" name="vezes" min="2" max="120" value="<?= e($p['vezes'] ?? '12') ?>" inputmode="numeric"></label>
+          </fieldset>
+        <?php elseif ($serieN): ?>
+          <label class="check"><input type="checkbox" name="proximos" value="1"> Mudar também <?= $serieN > 1 ? 'os próximos ' . $serieN : 'o próximo' ?> da série (valor, categoria, conta, descrição)</label>
+        <?php endif; ?>
+        <div class="barra-salvar"><button class="btn primario largo">Salvar</button></div>
+      </form>
+      <?php if ($l): ?>
+        <form method="post" action="./?acao=caixa-excluir" class="excluir" onsubmit="return confirm('Apagar este lançamento? (dá para recuperar em Lançamentos → Apagados)');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($l['id']) ?>"><input type="hidden" name="voltar" value="<?= e($voltar) ?>">
+          <?php if ($serieN): ?><label class="check"><input type="checkbox" name="proximos" value="1"> Apagar também <?= $serieN > 1 ? 'os próximos ' . $serieN : 'o próximo' ?> da série</label><?php endif; ?>
+          <button class="btn perigo">Apagar lançamento</button></form>
+        <p class="dica">Lançado por <?= e($l['criado_por'] ?? '') ?> em <?= e(date('d/m/Y H:i', strtotime($l['criado_em'] ?? 'now'))) ?><?= !empty($l['alterado_em']) ? ' · alterado por ' . e($l['alterado_por']) . ' em ' . e(date('d/m/Y H:i', strtotime($l['alterado_em']))) : '' ?>.</p>
+      <?php endif; ?>
+      <script>
+      (function () {
+        var f = document.getElementById('cx-form'), sel = document.getElementById('cx-cod');
+        function tipo() { var r = f.querySelector('[name=tipo]:checked') || f.querySelector('[name=tipo]'); return r.value; }
+        function atualizar() {
+          var t = tipo(), k = t === 'transferencia' ? 't' : (t === 'entrada' ? 'e' : 's');
+          f.querySelectorAll('[data-so]').forEach(function (el) {
+            var mostra = el.dataset.so.indexOf(k) >= 0 || (el.dataset.so === 'es' && k !== 't');
+            el.hidden = !mostra;
+          });
+          var pago = f.querySelector('[name=pago]'), campos = f.querySelector('.cx-pago-campos');
+          if (campos && k !== 't') campos.hidden = !pago.checked;
+          f.querySelectorAll('#cx-cod optgroup').forEach(function (g) { g.hidden = g.dataset.tipo !== t; g.disabled = g.dataset.tipo !== t; });
+          if (sel.selectedOptions[0] && sel.selectedOptions[0].dataset.tipo && sel.selectedOptions[0].dataset.tipo !== t) sel.value = '';
+          sel.required = k !== 't';
+          f.querySelector('[name=conta_destino]').required = k === 't';
+          var rep = f.querySelector('[name=repetir]:checked'), vz = f.querySelector('.cx-vezes');
+          if (vz) vz.hidden = !rep || rep.value === 'unico' || k === 't';
+        }
+        f.addEventListener('change', atualizar);
+        atualizar();
+        // Data do pagamento acompanha a data enquanto não for mudada
+        var d = f.querySelector('[name=data]'), dp = f.querySelector('[name=data_pago]'), mexeu = <?= $l && !empty($l['pago']) ? 'true' : 'false' ?>;
+        dp.addEventListener('input', function () { mexeu = true; });
+        d.addEventListener('change', function () { if (!mexeu) dp.value = d.value; });
+        f.addEventListener('submit', function (ev) {
+          var v = f.querySelector('[name=valor]').value.trim();
+          if (!/\d/.test(v)) { ev.preventDefault(); alert('Escreva o valor (ex.: 150,00).'); f.querySelector('[name=valor]').focus(); }
+        });
+      })();
+      </script>
+    <?php
+}
+
+// ---- 📈 Fluxo de caixa (mês a mês, pelo que foi pago e recebido) ----
+function caixa_tela_fluxo(): void
+{
+    $c = dh_caixa();
+    $un = caixa_unidade();
+    $ano = preg_match('/^\d{4}$/', (string) ($_GET['ano'] ?? '')) ? (string) $_GET['ano'] : date('Y');
+    $nivel = in_array($_GET['nivel'] ?? '', ['1', '2', '3'], true) ? (int) $_GET['nivel'] : 2;
+    caixa_topo('caixa-fluxo', '📈 Fluxo de caixa');
+    if (caixa_sem_contas($c)) {
+        return;
+    }
+    $meses = [];
+    for ($m = 1; $m <= 12; $m++) {
+        $meses[] = $ano . '-' . str_pad((string) $m, 2, '0', STR_PAD_LEFT);
+    }
+    // Do mês em que as contas começaram até o mês atual (antes não há saldo; depois ainda não aconteceu)
+    $contasUn = $un === '' ? $c['contas'] : array_values(array_filter($c['contas'], fn($x) => $x['unidade'] === $un));
+    $inicio = $contasUn ? min(array_column($contasUn, 'data_saldo')) : date('Y-m-d');
+    $comLanc = array_map('dh_caixa_data', dh_caixa_ativos($c));
+    $primeiro = substr(min(array_merge([$inicio], $comLanc)), 0, 7);
+    $meses = array_values(array_filter($meses, fn($m) => $m <= date('Y-m') && $m >= $primeiro));
+    if (!$meses) {
+        $meses = [$ano . '-01'];
+    }
+    $por = [];
+    $dre = [];
+    foreach ($meses as $m) {
+        $por[$m] = dh_caixa_realizado_por_cod($c, $m, $un);
+        $dre[$m] = dh_caixa_dre($por[$m]);
+    }
+    $tot = [];
+    foreach ($por as $x) {
+        foreach ($x as $k => $v) {
+            $tot[$k] = ($tot[$k] ?? 0) + $v;
+        }
+    }
+    $dreTot = dh_caixa_dre($tot);
+    $mapa = dh_caixa_plano_mapa($c);
+    // Saldo só a partir da data em que a conta foi cadastrada com o saldo
+    $saldoFim = fn(string $data) => $data < $inicio ? null : array_sum(array_map(fn($x) => dh_caixa_saldo($c, $x, $data), $contasUn));
+    $fmt = fn($v) => $v === null ? '—' : (abs($v) < 0.005 ? '' : number_format($v, 2, ',', '.'));
+    // Linhas filhas de um grupo, até o nível escolhido
+    $filhas = function (string $g) use ($mapa, $nivel, $por, $tot) {
+        $r = [];
+        foreach ($mapa as $cod => $p) {
+            $cod = (string) $cod;
+            $prof = substr_count($cod, '.') + 1;
+            if (!str_starts_with($cod, $g . '.') || $prof > $nivel) {
+                continue;
+            }
+            $soma = fn(array $x) => array_sum(array_filter($x, fn($v, $k) => (string) $k === $cod || str_starts_with((string) $k, $cod . '.'), ARRAY_FILTER_USE_BOTH));
+            if (abs($soma($tot)) < 0.005) {
+                continue;
+            }
+            $r[] = ['nome' => $p['nome'], 'prof' => $prof, 'valores' => array_map($soma, $por), 'total' => $soma($tot)];
+        }
+        return $r;
+    };
+    $linhas = [
+        ['(+) Receita / faturamento', 'receita', '3', 'grupo pos'],
+        ['(−) Custos variáveis', 'cv', '4', 'grupo'],
+        ['(=) Margem de contribuição', 'mc', null, 'res'],
+        ['(−) Despesas fixas', 'df', '5', 'grupo'],
+        ['(=) Lucro antes dos investimentos', 'loai', null, 'res'],
+        ['(−) Investimentos', 'inv', '6', 'grupo'],
+        ['(=) Lucro operacional', 'lo', null, 'res forte'],
+        ['(~) Movimentações não operacionais', 'noe', '7', 'grupo'],
+        ['(=) Resultado líquido', 'rl', null, 'res forte'],
+    ];
+    ?>
+      <form class="cx-filtros" method="get">
+        <input type="hidden" name="acao" value="caixa-fluxo">
+        <label>Ano <select name="ano" onchange="this.form.submit()"><?php for ($a = (int) date('Y'); $a >= (int) date('Y') - 4; $a--): ?><option <?= (string) $a === $ano ? 'selected' : '' ?>><?= $a ?></option><?php endfor; ?></select></label>
+        <label>Detalhe <select name="nivel" onchange="this.form.submit()"><option value="1" <?= $nivel === 1 ? 'selected' : '' ?>>Só os totais</option><option value="2" <?= $nivel === 2 ? 'selected' : '' ?>>Por grupo</option><option value="3" <?= $nivel === 3 ? 'selected' : '' ?>>Tudo (cada categoria)</option></select></label>
+      </form>
+      <p class="dica">Pelo que já foi pago e recebido (pela data do pagamento). Transferências entre contas não entram.</p>
+      <div class="cx-fluxo-rolar">
+        <table class="cx-fluxo">
+          <thead><tr><th></th><?php foreach ($meses as $m): ?><th><?= e(mb_substr(DH_MESES[(int) substr($m, 5, 2)], 0, 3)) ?></th><?php endforeach; ?><th>Total</th></tr></thead>
+          <tbody>
+            <tr class="saldo"><td>Saldo no início do mês</td><?php foreach ($meses as $m): ?><td><?= e($fmt($saldoFim(date('Y-m-d', strtotime($m . '-01 -1 day'))))) ?></td><?php endforeach; ?><td></td></tr>
+            <?php foreach ($linhas as [$rot, $k, $g, $cls]): ?>
+              <tr class="<?= $cls ?>"><td><?= e($rot) ?></td><?php foreach ($meses as $m): ?><td class="<?= $dre[$m][$k] < 0 ? 'neg' : '' ?>"><?= e($fmt($dre[$m][$k])) ?></td><?php endforeach; ?><td class="<?= $dreTot[$k] < 0 ? 'neg' : '' ?>"><?= e($fmt($dreTot[$k])) ?></td></tr>
+              <?php if ($g !== null && $nivel > 1): foreach ($filhas($g) as $f): ?>
+                <tr class="filha n<?= $f['prof'] ?>"><td><?= e($f['nome']) ?></td><?php foreach ($meses as $m): ?><td><?= e($fmt($f['valores'][$m])) ?></td><?php endforeach; ?><td><?= e($fmt($f['total'])) ?></td></tr>
+              <?php endforeach; endif; ?>
+            <?php endforeach; ?>
+            <tr class="saldo"><td>Saldo no fim do mês</td><?php foreach ($meses as $m): $fim = min(date('Y-m-t', strtotime($m . '-01')), date('Y-m-d')); ?><td><?= e($fmt($saldoFim($fim))) ?></td><?php endforeach; ?><td></td></tr>
+            <tr class="indice"><td>Ponto de equilíbrio <small>(receita mínima para não ter prejuízo)</small></td><?php foreach ($meses as $m): ?><td><?= e($fmt($dre[$m]['pe'])) ?></td><?php endforeach; ?><td></td></tr>
+            <tr class="indice"><td>Lucro operacional / receita</td><?php foreach ($meses as $m): ?><td><?= $dre[$m]['receita'] > 0 ? e(dh_num(round($dre[$m]['lo'] / $dre[$m]['receita'] * 100, 1))) . '%' : '' ?></td><?php endforeach; ?><td><?= $dreTot['receita'] > 0 ? e(dh_num(round($dreTot['lo'] / $dreTot['receita'] * 100, 1))) . '%' : '' ?></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <script>(function () { var r = document.querySelector('.cx-fluxo-rolar'); if (r) r.scrollLeft = r.scrollWidth; })();</script>
+      <p class="dica">No celular, arraste a tabela para o lado para ver os outros meses.</p>
+    <?php
+}
+
+// ---- ⚙️ Contas bancárias e plano de contas ----
+function caixa_tela_cadastros(): void
+{
+    global $csrf;
+    $c = dh_caixa();
+    caixa_topo('caixa-cadastros', '⚙️ Contas e categorias');
+    $mapa = dh_caixa_plano_mapa($c);
+    $hoje = date('Y-m-d');
+    $form = function (?array $x) use ($csrf) {
+        ?>
+          <form method="post" action="./?acao=caixa-conta-salvar" class="form-cerveja cx-conta-form"><?= $csrf ?><input type="hidden" name="id" value="<?= e($x['id'] ?? '') ?>">
+            <label>Nome da conta <input name="nome" required maxlength="60" value="<?= e($x['nome'] ?? '') ?>" placeholder="ex.: Itaú, Stone, Caixa do bar"></label>
+            <label>Unidade <select name="unidade"><?php foreach (DH_CAIXA_UNIDADES as $k => $rot): ?><option value="<?= $k ?>" <?= ($x['unidade'] ?? '') === $k ? 'selected' : '' ?>><?= e($rot) ?></option><?php endforeach; ?></select></label>
+            <label>Saldo (R$) <small>(o que tinha na conta no fim do dia abaixo; negativo com −)</small><input name="saldo_inicial" inputmode="decimal" value="<?= e($x ? number_format((float) $x['saldo_inicial'], 2, ',', '.') : '') ?>" placeholder="0,00"></label>
+            <label>Data desse saldo <input type="date" name="data_saldo" value="<?= e($x['data_saldo'] ?? date('Y-m-d')) ?>"></label>
+            <?php if ($x): ?><label class="check"><input type="checkbox" name="inativa" value="1" <?= empty($x['ativa']) ? 'checked' : '' ?>> Conta encerrada (não aparece mais para lançar)</label><?php endif; ?>
+            <button class="btn primario">Salvar conta</button>
+          </form>
+        <?php
+    };
+    ?>
+      <h2>Contas (bancos e caixa)</h2>
+      <ul class="cx-cad-lista">
+        <?php foreach ($c['contas'] as $x): ?>
+          <li class="<?= empty($x['ativa']) ? 'inativa' : '' ?>">
+            <details><summary><span><b><?= e($x['nome']) ?></b> <small><?= e(DH_CAIXA_UNIDADES[$x['unidade']] ?? '') ?><?= empty($x['ativa']) ? ' · encerrada' : '' ?></small></span><span class="cx-cad-saldo"><?= e(dh_moeda(dh_caixa_saldo($c, $x, $hoje))) ?></span><span class="btn secundario">Editar</span></summary>
+              <?php $form($x); ?>
+            </details>
+          </li>
+        <?php endforeach; ?>
+      </ul>
+      <details class="cx-nova-conta"<?= !$c['contas'] ? ' open' : '' ?>><summary class="btn primario">＋ Nova conta</summary><?php $form(null); ?></details>
+
+      <h2 id="plano">Categorias (plano de contas)</h2>
+      <p class="dica">Toque em uma categoria para mudar o nome ou desativar. Desativada, ela não aparece mais para lançar, mas os lançamentos antigos continuam.</p>
+      <?php foreach (DH_CAIXA_GRUPOS as $g => $nomeG): ?>
+        <details class="cx-plano-grupo"><summary><b><?= e($g . ' · ' . $nomeG) ?></b></summary>
+          <ul class="cx-plano">
+            <?php foreach ($mapa as $cod => $p): $cod = (string) $cod; if (!str_starts_with($cod, $g . '.')) { continue; } $prof = substr_count($cod, '.'); ?>
+              <li class="n<?= $prof ?><?= empty($p['ativo']) ? ' inativa' : '' ?>">
+                <details><summary><small><?= e($cod) ?></small> <?= e($p['nome']) ?><?= empty($p['ativo']) ? ' <em>(desativada)</em>' : '' ?></summary>
+                  <form method="post" action="./?acao=caixa-plano-salvar" class="cx-plano-form"><?= $csrf ?><input type="hidden" name="cod" value="<?= e($cod) ?>">
+                    <label>Nome <input name="nome" required maxlength="80" value="<?= e($p['nome']) ?>"></label>
+                    <label class="check"><input type="checkbox" name="inativa" value="1" <?= empty($p['ativo']) ? 'checked' : '' ?>> Desativada</label>
+                    <button class="btn primario">Salvar</button>
+                  </form>
+                  <?php if ($prof === 1): ?>
+                    <form method="post" action="./?acao=caixa-plano-salvar" class="cx-plano-form"><?= $csrf ?><input type="hidden" name="pai" value="<?= e($cod) ?>">
+                      <label>Nova categoria dentro de “<?= e($p['nome']) ?>” <input name="nome" required maxlength="80"></label>
+                      <button class="btn secundario">＋ Incluir</button>
+                    </form>
+                  <?php endif; ?>
+                </details>
+              </li>
+            <?php endforeach; ?>
+          </ul>
+          <form method="post" action="./?acao=caixa-plano-salvar" class="cx-plano-form"><?= $csrf ?><input type="hidden" name="pai" value="<?= e($g) ?>">
+            <label>Novo grupo em “<?= e($nomeG) ?>” <input name="nome" required maxlength="80"></label>
+            <button class="btn secundario">＋ Incluir grupo</button>
+          </form>
+        </details>
+      <?php endforeach; ?>
+    <?php
+}

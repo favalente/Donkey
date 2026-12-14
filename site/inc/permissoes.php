@@ -30,6 +30,7 @@ const DH_PERMISSOES = [
     'contagem' => ['admin', 'barman'],
     'manutencao' => ['admin', 'manutencao'],
     'freelancers' => ['admin', 'financeiro'],
+    'caixa' => ['admin', 'financeiro'],
     'usuarios' => ['admin'],
     'importar' => ['admin'],
 ];
@@ -46,6 +47,7 @@ const DH_ABAS = [
     'relatorio' => ['Financeiro → Bandas', 'cachês do mês'],
     'freelancers' => ['Financeiro → Freelancers', 'pagamento semanal'],
     'vendas' => ['Financeiro → Chope', 'relatórios de vendas de chope'],
+    'caixa' => ['Caixa (fluxo de caixa)', 'contas, lançamentos a pagar e a receber, fluxo de caixa'],
     'orcamentos' => ['Orçamentos', ''],
     'contratos' => ['Contratos', 'pedidos, contratos, produtos e cupons'],
     'clientes' => ['Clientes', 'base de clientes'],
