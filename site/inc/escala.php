@@ -545,16 +545,22 @@ function dh_escala_disp_pessoas(array &$e, array $lista): array
 // e equilibrando os dias de cada um. Devolve, por dia, as posições sugeridas e quem sobrou.
 function dh_escala_sugerir(array $e, string $segunda, array $disp): array
 {
+    // Histórico das últimas 8 semanas: quantas vezes cada pessoa fez cada função, no geral e naquele dia da semana
     $hist = [];
+    $histDia = [];
     for ($w = 1; $w <= 8; $w++) {
         foreach (dh_semana_dias(date('Y-m-d', strtotime($segunda . ' -' . (7 * $w) . ' days'))) as $d) {
+            $nd = (int) date('N', strtotime($d));
             foreach ($e['dias'][$d]['posicoes'] ?? [] as $p) {
                 if (($p['pessoa'] ?? '') !== '') {
                     $hist[$p['pessoa']][$p['funcao']] = ($hist[$p['pessoa']][$p['funcao']] ?? 0) + 1;
+                    $histDia[$p['pessoa']][$nd][$p['funcao']] = ($histDia[$p['pessoa']][$nd][$p['funcao']] ?? 0) + 1;
                 }
             }
         }
     }
+    // Pontos de uma pessoa para uma função num dia: o que ela faz naquele dia da semana pesa muito mais
+    $pontos = fn($id, $f, $nd) => 10 * ($histDia[$id][$nd][$f] ?? 0) + ($hist[$id][$f] ?? 0);
     $semana = [];
     $r = [];
     foreach (dh_semana_dias($segunda) as $dia) {
@@ -579,11 +585,35 @@ function dh_escala_sugerir(array $e, string $segunda, array $disp): array
         }
         $ocupados = array_filter(array_column($pos, 'pessoa'));
         $livres = array_values(array_filter(array_keys($disp), fn($id) => in_array($n, $disp[$id]['dias'], true) && !in_array($id, $ocupados, true)));
+        // 1º: quem costuma fazer aquela função (no mesmo dia da semana, de preferência), pelo melhor par
+        // pessoa × vaga da escala inteira do dia, não na ordem das linhas (a concierge vai para a concierge)
+        $pares = [];
+        foreach ($pos as $k => $p) {
+            if (($p['pessoa'] ?? '') !== '') {
+                continue;
+            }
+            foreach ($livres as $id) {
+                if (($pt = $pontos($id, $p['funcao'], $n)) > 0) {
+                    $pares[] = [$pt, $k, $id];
+                }
+            }
+        }
+        usort($pares, fn($a, $b) => [-$a[0], $semana[$a[2]] ?? 0] <=> [-$b[0], $semana[$b[2]] ?? 0]);
+        foreach ($pares as [, $k, $id]) {
+            if (($pos[$k]['pessoa'] ?? '') !== '' || !in_array($id, $livres, true)) {
+                continue;
+            }
+            $pos[$k]['pessoa'] = $id;
+            $pos[$k]['sugerido'] = true;
+            $semana[$id] = ($semana[$id] ?? 0) + 1;
+            $livres = array_values(array_diff($livres, [$id]));
+        }
+        // 2º: as vagas que sobraram, com quem tem menos dias na semana
         foreach ($pos as $k => $p) {
             if (($p['pessoa'] ?? '') !== '' || !$livres) {
                 continue;
             }
-            usort($livres, fn($a, $b) => [-($hist[$a][$p['funcao']] ?? 0), $semana[$a] ?? 0, count($disp[$a]['dias'])] <=> [-($hist[$b][$p['funcao']] ?? 0), $semana[$b] ?? 0, count($disp[$b]['dias'])]);
+            usort($livres, fn($a, $b) => [$semana[$a] ?? 0, count($disp[$a]['dias'])] <=> [$semana[$b] ?? 0, count($disp[$b]['dias'])]);
             $id = array_shift($livres);
             $pos[$k]['pessoa'] = $id;
             $pos[$k]['sugerido'] = true;
