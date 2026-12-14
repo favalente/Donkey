@@ -1240,3 +1240,23 @@ h3 small { font-weight: 400; color: var(--muted); }
 .cx-sub-rot { margin: 4px 0 6px; font-weight: 600; }
 .cx-setores { margin-bottom: 12px; }
 .cx-setores a { min-height: 40px; display: inline-flex; align-items: center; }
+.cx-vezes { display: grid; gap: 10px; padding: 12px; border: 1px dashed var(--line); border-radius: 12px; }
+.cx-vezes-rot { font-weight: 700; }
+.cx-contador { display: grid; grid-template-columns: 56px 1fr 56px; gap: 8px; max-width: 260px; }
+.cx-contador .btn { min-height: 48px; font-size: 1.5rem; padding: 0; }
+.cx-contador input { min-height: 48px; text-align: center; font-size: 1.2rem; font-weight: 700; }
+.cx-vezes label { display: grid; gap: 4px; }
+.cx-vezes select { min-height: 44px; }
+.cx-vezes-resumo { margin: 0; font-weight: 600; color: var(--text); }
+.cx-mais-filtros { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.cx-mais-filtros > summary { min-height: 44px; display: flex; align-items: center; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+.cx-filtros-mais { display: grid; gap: 12px; padding: 4px 14px 14px; }
+.cx-filtros-mais label { display: grid; gap: 4px; font-weight: 600; }
+.cx-filtros-mais select, .cx-filtros-mais input { min-height: 44px; }
+.cx-dupla { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cx-dupla legend { font-weight: 700; margin-bottom: 4px; }
+.cx-filtros-botoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.cx-filtros-botoes .btn { flex: 1 1 140px; min-height: 48px; }
+@media (max-width: 480px) { .grade-metricas.tres.receita-metricas .cartao-metrica strong { font-size: .95rem; } }
+.cx-filtros-mais input, .cx-filtros-mais select { width: 100%; min-width: 0; box-sizing: border-box; }
+.cx-dupla label, .cx-filtros-mais label { min-width: 0; }

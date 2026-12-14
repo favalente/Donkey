@@ -96,9 +96,48 @@ function caixa_acao(string $acao): bool
                 'centro' => in_array($_POST['centro'] ?? '', dh_caixa_centros(dh_caixa()), true) ? $_POST['centro'] : '', 'valor' => $valor, 'data' => $data,
                 'pago' => $pago, 'data_pago' => $pago ? caixa_data_post('data_pago', $data) : '', 'valor_pago' => $pago ? (caixa_valor_post('valor_pago') ?: $valor) : 0];
             $repetir = (string) ($_POST['repetir'] ?? 'unico');
+            if (!in_array($repetir, ['unico', 'repetido', 'parcelado'], true)) {
+                $repetir = 'unico';
+            }
             $vezes = max(1, min(120, (int) ($_POST['vezes'] ?? 1)));
+            if ($repetir !== 'unico' && $vezes < 2) {
+                throw new RuntimeException('Para repetir ou parcelar, escolha 2 vezes ou mais.');
+            }
+            $intervalo = isset(DH_CAIXA_INTERVALOS[$_POST['intervalo'] ?? '']) ? (string) $_POST['intervalo'] : 'mes';
             $proximos = !empty($_POST['proximos']);
-            $msg = dh_caixa_alterar(function (array &$c) use ($id, $dados, $repetir, $vezes, $proximos, $quem) {
+            // Cria a série a partir do lançamento $l (que vira o 1º); parcelado divide o valor
+            $gerar = function (array &$c, array $l, ?int $indice) use ($repetir, $vezes, $intervalo, $quem): int {
+                $n = $repetir === 'unico' ? 1 : $vezes;
+                $total = (float) $l['valor'];
+                $parcela = $repetir === 'parcelado' ? floor($total / $n * 100) / 100 : $total;
+                $serie = $n > 1 ? dh_id_novo('s') : '';
+                for ($k = 0; $k < $n; $k++) {
+                    $x = $l;
+                    $x['data'] = dh_caixa_data_serie($l['data'], $k, $intervalo);
+                    $x['valor'] = $repetir === 'parcelado' ? ($k === 0 ? round($total - $parcela * ($n - 1), 2) : $parcela) : $total;
+                    if ($k > 0) {
+                        $x['pago'] = false;
+                        $x['data_pago'] = '';
+                        $x['valor_pago'] = 0;
+                        unset($x['alterado_por'], $x['alterado_em'], $x['yampa']);
+                        $x['id'] = dh_id_novo('l');
+                        $x['criado_por'] = $quem['por'];
+                        $x['criado_em'] = $quem['em'];
+                    } elseif (!empty($x['pago']) && $repetir === 'parcelado' && (float) $x['valor_pago'] == $total) {
+                        $x['valor_pago'] = $x['valor'];
+                    }
+                    $x['serie'] = $serie;
+                    $x['parcela'] = $n > 1 ? $k + 1 : 0;
+                    $x['parcelas'] = $n > 1 ? $n : 0;
+                    if ($k === 0 && $indice !== null) {
+                        $c['lancamentos'][$indice] = $x;
+                    } else {
+                        $c['lancamentos'][] = $x + ['id' => dh_id_novo('l'), 'criado_por' => $quem['por'], 'criado_em' => $quem['em']];
+                    }
+                }
+                return $n;
+            };
+            $msg = dh_caixa_alterar(function (array &$c) use ($id, $dados, $repetir, $proximos, $quem, $gerar, $intervalo) {
                 if (!dh_caixa_conta($c, $dados['conta'])) {
                     throw new RuntimeException('Escolha a conta (banco ou caixa).');
                 }
@@ -113,6 +152,11 @@ function caixa_acao(string $acao): bool
                     }
                     $velho = $c['lancamentos'][$i];
                     $c['lancamentos'][$i] = array_merge($velho, $dados, ['alterado_por' => $quem['por'], 'alterado_em' => $quem['em']]);
+                    // Lançamento avulso que passou a repetir ou ser parcelado
+                    if ($repetir !== 'unico' && empty($velho['serie'])) {
+                        $n = $gerar($c, $c['lancamentos'][$i], $i);
+                        return 'Lançamento alterado e ' . ($repetir === 'parcelado' ? 'dividido em ' . $n . ' parcelas' : 'repetido ' . $n . ' vezes (' . DH_CAIXA_INTERVALOS[$intervalo][0] . ')') . '.';
+                    }
                     $n = 0;
                     // Também nos próximos da mesma série (mesmos campos, sem mexer em datas nem no que já foi pago)
                     if ($proximos && !empty($velho['serie'])) {
@@ -125,26 +169,8 @@ function caixa_acao(string $acao): bool
                     }
                     return 'Lançamento alterado' . ($n ? ' (e mais ' . $n . ' da série)' : '') . '.';
                 }
-                $n = $repetir === 'unico' ? 1 : $vezes;
-                $serie = $n > 1 ? dh_id_novo('s') : '';
-                $dia = (int) substr($dados['data'], 8, 2);
-                // Parcelado: divide o valor (a diferença de centavos vai na 1ª parcela)
-                $parcela = $repetir === 'parcelado' ? floor($dados['valor'] / $n * 100) / 100 : $dados['valor'];
-                for ($k = 0; $k < $n; $k++) {
-                    $l = $dados;
-                    $l['data'] = dh_caixa_somar_meses($dados['data'], $k, $dia);
-                    $l['valor'] = $repetir === 'parcelado' ? ($k === 0 ? round($dados['valor'] - $parcela * ($n - 1), 2) : $parcela) : $dados['valor'];
-                    if ($k > 0) {
-                        $l['pago'] = false;
-                        $l['data_pago'] = '';
-                        $l['valor_pago'] = 0;
-                    } elseif ($l['pago'] && $repetir === 'parcelado' && $l['valor_pago'] == $dados['valor']) {
-                        $l['valor_pago'] = $l['valor'];
-                    }
-                    $c['lancamentos'][] = $l + ['id' => dh_id_novo('l'), 'serie' => $serie, 'parcela' => $n > 1 ? $k + 1 : 0, 'parcelas' => $n > 1 ? $n : 0,
-                        'criado_por' => $quem['por'], 'criado_em' => $quem['em']];
-                }
-                return $n > 1 ? $n . ' lançamentos criados (' . ($repetir === 'parcelado' ? 'parcelas' : 'todo mês') . ').' : 'Lançamento salvo.';
+                $n = $gerar($c, $dados, null);
+                return $n > 1 ? $n . ' lançamentos criados (' . ($repetir === 'parcelado' ? 'parcelas' : DH_CAIXA_INTERVALOS[$intervalo][0]) . ').' : 'Lançamento salvo.';
             });
             ir(caixa_voltar(), $msg);
 
@@ -371,8 +397,12 @@ function caixa_acao(string $acao): bool
 }
 
 // Lançamentos de um mês (pela data que conta: a do pagamento ou o vencimento), já filtrados
-function caixa_lista(array $c, string $mes, string $ver, string $conta, string $busca, string $un): array
+// $f (mais filtros): cat (categoria ou grupo), setor ('-' = sem setor), pessoa, de/ate (período, no lugar do mês), vmin/vmax
+function caixa_lista(array $c, string $mes, string $ver, string $conta, string $busca, string $un, array $f = []): array
 {
+    $f += ['cat' => '', 'setor' => '', 'pessoa' => '', 'de' => '', 'ate' => '', 'vmin' => 0.0, 'vmax' => 0.0];
+    $periodo = $f['de'] !== '' || $f['ate'] !== '';
+    $min = fn(string $x) => dh_sem_acento(mb_strtolower(trim($x)));
     $hoje = date('Y-m-d');
     $contasUn = $un === '' ? null : array_column(array_filter($c['contas'], fn($x) => $x['unidade'] === $un), 'id');
     $r = [];
@@ -393,7 +423,30 @@ function caixa_lista(array $c, string $mes, string $ver, string $conta, string $
             if ($st !== 'atrasado') {
                 continue;
             }
+        } elseif ($ver === 'hoje') {
+            if ($st === 'pago' || dh_caixa_data($l) !== $hoje) {
+                continue;
+            }
+        } elseif ($periodo) {
+            $d = dh_caixa_data($l);
+            if (($f['de'] !== '' && $d < $f['de']) || ($f['ate'] !== '' && $d > $f['ate'])) {
+                continue;
+            }
         } elseif (substr(dh_caixa_data($l), 0, 7) !== $mes) {
+            continue;
+        }
+        $cod = (string) $l['cod'];
+        if ($f['cat'] !== '' && $cod !== $f['cat'] && !str_starts_with($cod, $f['cat'] . '.')) {
+            continue;
+        }
+        if ($f['setor'] !== '' && ($f['setor'] === '-' ? trim((string) $l['centro']) !== '' : $min((string) $l['centro']) !== $min($f['setor']))) {
+            continue;
+        }
+        if ($f['pessoa'] !== '' && !str_contains($min((string) $l['pessoa']), $min($f['pessoa']))) {
+            continue;
+        }
+        $vl = (float) $l['valor'];
+        if (($f['vmin'] > 0 && $vl < $f['vmin']) || ($f['vmax'] > 0 && $vl > $f['vmax'])) {
             continue;
         }
         $ok = match ($ver) {
@@ -625,29 +678,51 @@ function caixa_tela_diario(): void
     $c = dh_caixa();
     $un = caixa_unidade();
     $mes = caixa_mes_param();
-    $ver = in_array($_GET['ver'] ?? '', ['pagar', 'receber', 'atrasados', 'pagos', 'lixeira'], true) ? $_GET['ver'] : 'todos';
+    $ver = in_array($_GET['ver'] ?? '', ['hoje', 'pagar', 'receber', 'atrasados', 'pagos', 'lixeira'], true) ? $_GET['ver'] : 'todos';
     $conta = (string) ($_GET['conta'] ?? '');
     $busca = trim((string) ($_GET['q'] ?? ''));
+    // Mais filtros
+    $dataOk = fn($x) => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $x) ? (string) $x : '';
+    $num = fn($x) => (float) str_replace(',', '.', str_replace('.', '', (string) $x));
+    $f = ['cat' => preg_match('/^[\d.]+$/', (string) ($_GET['cat'] ?? '')) ? (string) $_GET['cat'] : '', 'setor' => mb_substr(trim((string) ($_GET['setor'] ?? '')), 0, 60),
+        'pessoa' => mb_substr(trim((string) ($_GET['pessoa'] ?? '')), 0, 80), 'de' => $dataOk($_GET['de'] ?? ''), 'ate' => $dataOk($_GET['ate'] ?? ''),
+        'vmin' => $num($_GET['vmin'] ?? ''), 'vmax' => $num($_GET['vmax'] ?? '')];
+    $nFiltros = count(array_filter($f)) - ($f['de'] !== '' && $f['ate'] !== '' ? 1 : 0) - ($f['vmin'] > 0 && $f['vmax'] > 0 ? 1 : 0);
+    $periodo = $f['de'] !== '' || $f['ate'] !== '';
     caixa_topo('caixa-diario', '📒 Lançamentos');
     if (caixa_sem_contas($c)) {
         return;
     }
-    $lista = caixa_lista($c, $mes, $ver, $conta, $busca, $un);
-    $todosMes = caixa_lista($c, $mes, 'todos', $conta, '', $un);
+    $lista = caixa_lista($c, $mes, $ver, $conta, $busca, $un, $f);
+    $todosMes = caixa_lista($c, $mes, 'todos', $conta, $busca, $un, $f);
+    $mapa = dh_caixa_plano_mapa($c);
+    $setores = [];
+    foreach (array_merge(dh_caixa_centros($c), array_column($c['lancamentos'], 'centro')) as $x) {
+        if (trim((string) $x) !== '') { $setores[mb_strtolower(trim((string) $x))] ??= trim((string) $x); }
+    }
+    natcasesort($setores);
+    $pessoas = array_values(array_unique(array_filter(array_map(fn($x) => trim((string) $x), array_column($c['lancamentos'], 'pessoa')))));
+    natcasesort($pessoas);
     $sem = fn($ls) => array_filter($ls, fn($l) => $l['cod'] !== DH_CAIXA_TRANSF);
     $ent = array_sum(array_map('dh_caixa_valor', array_filter($sem($todosMes), fn($l) => $l['tipo'] === 'entrada')));
     $sai = array_sum(array_map('dh_caixa_valor', array_filter($sem($todosMes), fn($l) => $l['tipo'] === 'saida')));
-    $qs = fn(array $mudar) => './?' . http_build_query(array_merge(['acao' => 'caixa-diario', 'mes' => $mes, 'ver' => $ver, 'conta' => $conta, 'q' => $busca], $mudar));
+    $fq = array_filter(['cat' => $f['cat'], 'setor' => $f['setor'], 'pessoa' => $f['pessoa'], 'de' => $f['de'], 'ate' => $f['ate'],
+        'vmin' => $f['vmin'] > 0 ? dh_num($f['vmin']) : '', 'vmax' => $f['vmax'] > 0 ? dh_num($f['vmax']) : '']);
+    $qs = fn(array $mudar) => './?' . http_build_query(array_merge(['acao' => 'caixa-diario', 'mes' => $mes, 'ver' => $ver, 'conta' => $conta, 'q' => $busca], $fq, $mudar));
     $voltar = $qs([]);
     $ant = date('Y-m', strtotime($mes . '-01 -1 month'));
     $prox = date('Y-m', strtotime($mes . '-01 +1 month'));
     ?>
-      <?php if (!in_array($ver, ['atrasados', 'lixeira'], true)): ?>
+      <?php if (!in_array($ver, ['atrasados', 'lixeira', 'hoje'], true)): ?>
+        <?php if ($periodo): ?>
+        <p class="cx-frase">Período: <?= $f['de'] !== '' ? 'de ' . e(date('d/m/Y', strtotime($f['de']))) : 'até' ?><?= $f['ate'] !== '' ? ($f['de'] !== '' ? ' até ' : ' ') . e(date('d/m/Y', strtotime($f['ate']))) : ' em diante' ?></p>
+        <?php else: ?>
         <div class="mes-nav cal-nav">
           <a class="btn mes-btn" href="<?= e($qs(['mes' => $ant])) ?>">‹ <?= e(mb_substr(DH_MESES[(int) substr($ant, 5, 2)], 0, 3)) ?></a>
           <strong><?= e(DH_MESES[(int) substr($mes, 5, 2)]) ?> <small><?= e(substr($mes, 0, 4)) ?></small></strong>
           <a class="btn mes-btn" href="<?= e($qs(['mes' => $prox])) ?>"><?= e(mb_substr(DH_MESES[(int) substr($prox, 5, 2)], 0, 3)) ?> ›</a>
         </div>
+        <?php endif; ?>
         <div class="grade-metricas tres receita-metricas">
           <div class="cartao-metrica"><span>Entradas</span><strong class="pos"><?= e(dh_moeda($ent)) ?></strong><small>recebidas e a receber</small></div>
           <div class="cartao-metrica"><span>Saídas</span><strong class="neg"><?= e(dh_moeda($sai)) ?></strong><small>pagas e a pagar</small></div>
@@ -655,7 +730,7 @@ function caixa_tela_diario(): void
         </div>
       <?php endif; ?>
       <p class="chips-comparar">
-        <?php foreach (['todos' => 'Todos', 'pagar' => 'A pagar', 'receber' => 'A receber', 'atrasados' => '⚠ Atrasados', 'pagos' => 'Pagos e recebidos', 'lixeira' => '🗑 Apagados'] as $k => $rot): ?>
+        <?php foreach (['todos' => 'Todos', 'hoje' => '📅 Vencendo hoje', 'pagar' => 'A pagar', 'receber' => 'A receber', 'atrasados' => '⚠ Atrasados', 'pagos' => 'Pagos e recebidos', 'lixeira' => '🗑 Apagados'] as $k => $rot): ?>
           <a href="<?= e($qs(['ver' => $k])) ?>" class="<?= $ver === $k ? 'ativo' : '' ?>"><?= e($rot) ?></a>
         <?php endforeach; ?>
       </p>
@@ -663,8 +738,37 @@ function caixa_tela_diario(): void
         <input type="hidden" name="acao" value="caixa-diario"><input type="hidden" name="mes" value="<?= e($mes) ?>"><input type="hidden" name="ver" value="<?= e($ver) ?>">
         <select name="conta" aria-label="Conta" onchange="this.form.submit()"><option value="">Todas as contas</option><?php foreach ($c['contas'] as $x): ?><option value="<?= e($x['id']) ?>" <?= $conta === $x['id'] ? 'selected' : '' ?>><?= e($x['nome']) ?></option><?php endforeach; ?></select>
         <input type="search" name="q" value="<?= e($busca) ?>" placeholder="Buscar (descrição, fornecedor, categoria)" aria-label="Buscar">
+        <?php foreach ($fq as $k => $x): ?><input type="hidden" name="<?= e($k) ?>" value="<?= e($x) ?>"><?php endforeach; ?>
         <button class="btn secundario">Buscar</button>
       </form>
+      <details class="cx-mais-filtros"<?= $nFiltros ? ' open' : '' ?>>
+        <summary>🔎 Mais filtros<?= $nFiltros ? ' (' . $nFiltros . ' ligado' . ($nFiltros > 1 ? 's' : '') . ')' : '' ?></summary>
+        <form method="get" class="cx-filtros-mais">
+          <input type="hidden" name="acao" value="caixa-diario"><input type="hidden" name="mes" value="<?= e($mes) ?>"><input type="hidden" name="ver" value="<?= e($ver) ?>"><input type="hidden" name="conta" value="<?= e($conta) ?>"><input type="hidden" name="q" value="<?= e($busca) ?>">
+          <label>Categoria
+            <select name="cat"><option value="">Todas</option>
+              <?php foreach ($mapa as $cod => $x): $cod = (string) $cod; $prof = substr_count($cod, '.'); if ($prof > 2) { continue; } ?>
+                <option value="<?= e($cod) ?>" <?= $f['cat'] === $cod ? 'selected' : '' ?>><?= str_repeat("\u{00A0}\u{00A0}\u{00A0}", $prof) . e($x['nome']) ?><?= $prof < 2 ? ' (tudo)' : '' ?></option>
+              <?php endforeach; ?>
+            </select></label>
+          <label>Setor
+            <select name="setor"><option value="">Todos</option><?php foreach ($setores as $x): ?><option <?= mb_strtolower($f['setor']) === mb_strtolower($x) ? 'selected' : '' ?>><?= e($x) ?></option><?php endforeach; ?><option value="-" <?= $f['setor'] === '-' ? 'selected' : '' ?>>Sem setor</option></select></label>
+          <label>Fornecedor ou cliente <input name="pessoa" list="cx-pessoas-f" value="<?= e($f['pessoa']) ?>" autocomplete="off" placeholder="Digite o nome"></label>
+          <datalist id="cx-pessoas-f"><?php foreach ($pessoas as $x): ?><option value="<?= e($x) ?>"><?php endforeach; ?></datalist>
+          <fieldset class="cx-dupla"><legend>Período <small>(no lugar do mês)</small></legend>
+            <label>De <input type="date" name="de" value="<?= e($f['de']) ?>"></label>
+            <label>Até <input type="date" name="ate" value="<?= e($f['ate']) ?>"></label>
+          </fieldset>
+          <fieldset class="cx-dupla"><legend>Valor (R$)</legend>
+            <label>De <input name="vmin" inputmode="decimal" value="<?= $f['vmin'] > 0 ? e(dh_num($f['vmin'])) : '' ?>" placeholder="0,00"></label>
+            <label>Até <input name="vmax" inputmode="decimal" value="<?= $f['vmax'] > 0 ? e(dh_num($f['vmax'])) : '' ?>" placeholder="0,00"></label>
+          </fieldset>
+          <div class="cx-filtros-botoes">
+            <button class="btn primario">Filtrar</button>
+            <?php if ($nFiltros): ?><a class="btn secundario" href="<?= e('./?' . http_build_query(['acao' => 'caixa-diario', 'mes' => $mes, 'ver' => $ver, 'conta' => $conta, 'q' => $busca])) ?>">Limpar filtros</a><?php endif; ?>
+          </div>
+        </form>
+      </details>
       <?php if (!$lista): ?><p class="dica"><?= $ver === 'lixeira' ? 'Nenhum lançamento apagado.' : 'Nenhum lançamento aqui.' ?></p><?php endif; ?>
       <ul class="cx-lista"><?php foreach ($ver === 'lixeira' ? array_reverse($lista) : $lista as $l) { caixa_linha($c, $l, $voltar); } ?></ul>
       <?php if ($lista && $ver !== 'lixeira'): ?><p><a class="btn secundario" href="./?acao=caixa-exportar&amp;mes=<?= e($mes) ?>">⬇ Baixar planilha do mês</a></p><?php endif; ?>
@@ -746,12 +850,22 @@ function caixa_tela_lancamento(): void
           <label><span data-so="e">Valor recebido</span><span data-so="s">Valor pago</span> <small>(em branco = o mesmo; mude se teve juros ou desconto)</small><input name="valor_pago" inputmode="decimal" value="<?= e($l && !empty($l['pago']) && (float) $l['valor_pago'] !== (float) $l['valor'] ? $valorTxt($l['valor_pago']) : ($p['valor_pago'] ?? '')) ?>" placeholder="0,00"></label>
         </div>
 
-        <?php if (!$l): ?>
-          <fieldset class="cx-repetir" data-so="es"><legend>Repetir?</legend>
-            <label><input type="radio" name="repetir" value="unico" <?= ($p['repetir'] ?? 'unico') === 'unico' ? 'checked' : '' ?>> Só uma vez</label>
-            <label><input type="radio" name="repetir" value="repetido" <?= ($p['repetir'] ?? '') === 'repetido' ? 'checked' : '' ?>> Todo mês, mesmo valor <small>(aluguel, internet)</small></label>
-            <label><input type="radio" name="repetir" value="parcelado" <?= ($p['repetir'] ?? '') === 'parcelado' ? 'checked' : '' ?>> Parcelado <small>(o valor é dividido)</small></label>
-            <label class="cx-vezes">Quantas vezes? <input type="number" name="vezes" min="2" max="120" value="<?= e($p['vezes'] ?? '12') ?>" inputmode="numeric"></label>
+        <?php if (!$l || empty($l['serie'])): ?>
+          <fieldset class="cx-repetir" data-so="es"><legend><?= $l ? 'Repetir ou parcelar a partir deste?' : 'Repetir?' ?></legend>
+            <label><input type="radio" name="repetir" value="unico" <?= ($p['repetir'] ?? 'unico') === 'unico' ? 'checked' : '' ?>> <?= $l ? 'Não, deixar como está' : 'Só uma vez' ?></label>
+            <label><input type="radio" name="repetir" value="repetido" <?= ($p['repetir'] ?? '') === 'repetido' ? 'checked' : '' ?>> Repetir o mesmo valor <small>(aluguel, internet, Simples)</small></label>
+            <label><input type="radio" name="repetir" value="parcelado" <?= ($p['repetir'] ?? '') === 'parcelado' ? 'checked' : '' ?>> Parcelado <small>(o valor de cima é dividido nas parcelas)</small></label>
+            <div class="cx-vezes">
+              <span class="cx-vezes-rot">Quantas vezes?</span>
+              <div class="cx-contador">
+                <button type="button" class="btn secundario" data-vezes="-1" aria-label="Uma vez a menos">−</button>
+                <input type="number" name="vezes" min="2" max="120" value="<?= e($p['vezes'] ?? '12') ?>" inputmode="numeric" aria-label="Quantas vezes">
+                <button type="button" class="btn secundario" data-vezes="1" aria-label="Uma vez a mais">+</button>
+              </div>
+              <label>De quanto em quanto tempo?
+                <select name="intervalo"><?php foreach (DH_CAIXA_INTERVALOS as $k => [$rot]): ?><option value="<?= $k ?>" <?= ($p['intervalo'] ?? 'mes') === $k ? 'selected' : '' ?>><?= e(ucfirst($rot)) ?></option><?php endforeach; ?></select></label>
+              <p class="cx-vezes-resumo dica" aria-live="polite"></p>
+            </div>
           </fieldset>
         <?php elseif ($serieN): ?>
           <label class="check"><input type="checkbox" name="proximos" value="1"> Mudar também <?= $serieN > 1 ? 'os próximos ' . $serieN : 'o próximo' ?> da série (valor, categoria, conta, descrição)</label>
@@ -785,8 +899,26 @@ function caixa_tela_lancamento(): void
           f.querySelector('[name=conta_destino]').required = k === 't';
           var rep = f.querySelector('[name=repetir]:checked'), vz = f.querySelector('.cx-vezes');
           if (vz) vz.hidden = !rep || rep.value === 'unico' || k === 't';
+          resumo();
         }
+        // Frase que explica o que vai acontecer (ex.: "12 parcelas de R$ 166,67, todo mês, até dez/2027")
+        function resumo() {
+          var el = f.querySelector('.cx-vezes-resumo'), rep = f.querySelector('[name=repetir]:checked');
+          if (!el || !rep || rep.value === 'unico') return;
+          var n = parseInt(f.elements['vezes'].value, 10) || 0, v = parseFloat((f.elements['valor'].value || '').replace(/\./g, '').replace(',', '.')) || 0;
+          var iv = f.elements['intervalo'], txt = iv.options[iv.selectedIndex].text.toLowerCase();
+          if (n < 2) { el.textContent = 'Escolha 2 vezes ou mais.'; return; }
+          var cada = rep.value === 'parcelado' ? v / n : v;
+          el.textContent = n + (rep.value === 'parcelado' ? ' parcelas de ' : ' lançamentos de ') + cada.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + ', ' + txt + '.';
+        }
+        f.querySelectorAll('[data-vezes]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var i = f.elements['vezes'], n = (parseInt(i.value, 10) || 0) + parseInt(b.dataset.vezes, 10);
+            i.value = Math.max(2, Math.min(120, n)); resumo();
+          });
+        });
         f.addEventListener('change', atualizar);
+        f.addEventListener('input', resumo);
         atualizar();
         // Data do pagamento acompanha a data enquanto não for mudada
         var d = f.querySelector('[name=data]'), dp = f.querySelector('[name=data_pago]'), mexeu = <?= $l && !empty($l['pago']) ? 'true' : 'false' ?>;

@@ -210,6 +210,22 @@ function dh_caixa_somar_meses(string $data, int $n, int $diaOriginal): string
     return date('Y-m-', $t) . str_pad((string) $dia, 2, '0', STR_PAD_LEFT);
 }
 
+// Intervalos de repetição: chave => [rótulo, dias ou meses]
+const DH_CAIXA_INTERVALOS = [
+    'semana' => ['toda semana', 7, 0], 'quinzena' => ['a cada 15 dias', 15, 0], 'mes' => ['todo mês', 0, 1],
+    'bimestre' => ['a cada 2 meses', 0, 2], 'trimestre' => ['a cada 3 meses', 0, 3], 'semestre' => ['a cada 6 meses', 0, 6], 'ano' => ['todo ano', 0, 12],
+];
+
+// Data da repetição $k de uma série que começa em $data
+function dh_caixa_data_serie(string $data, int $k, string $intervalo): string
+{
+    [, $dias, $meses] = DH_CAIXA_INTERVALOS[$intervalo] ?? DH_CAIXA_INTERVALOS['mes'];
+    if ($dias) {
+        return date('Y-m-d', strtotime($data . ' +' . ($dias * $k) . ' days'));
+    }
+    return dh_caixa_somar_meses($data, $k * $meses, (int) substr($data, 8, 2));
+}
+
 // Fluxo de caixa de um mês (só o realizado, pela data do pagamento), por conta do plano
 // $setor: null = todos; '' = só os sem setor (centro de custo); senão o nome do setor
 function dh_caixa_realizado_por_cod(array $c, string $mes, string $unidade = '', ?string $setor = null): array
