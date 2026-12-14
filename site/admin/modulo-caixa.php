@@ -101,7 +101,8 @@ function caixa_acao(string $acao): bool
                 if (!dh_caixa_conta($c, $dados['conta'])) {
                     throw new RuntimeException('Escolha a conta (banco ou caixa).');
                 }
-                if (!isset(dh_caixa_folhas($c, null, false)[$dados['cod']]) || dh_caixa_tipo_do_cod($dados['cod']) !== $dados['tipo']) {
+                // Categoria do lado "errado" vale (estorno, devolução de fornecedor), como no Yampa
+                if (!isset(dh_caixa_folhas($c, null, false)[$dados['cod']])) {
                     throw new RuntimeException('Escolha a categoria.');
                 }
                 if ($id !== '') {
@@ -314,7 +315,8 @@ function caixa_acao(string $acao): bool
                 throw new RuntimeException('Escolha os arquivos (.csv) exportados do Yampa.');
             }
             // Plano primeiro, contas depois (a ordem dos arquivos não importa)
-            usort($lista, fn($a, $b) => (str_contains(strtolower($b[0]), 'plano') <=> str_contains(strtolower($a[0]), 'plano')));
+            $ordem = fn(array $x) => str_contains(strtolower($x[0]), 'plano') ? 0 : (str_contains($x[1], 'id_yampa') ? 3 : (str_contains(strtolower($x[0]), 'conta') ? 1 : 2));
+            usort($lista, fn($a, $b) => $ordem($a) <=> $ordem($b));
             $feito = dh_caixa_alterar(function (array &$c) use ($lista, $un) {
                 $r = [];
                 foreach ($lista as [$nome, $txt]) {
@@ -706,8 +708,11 @@ function caixa_tela_lancamento(): void
           });
           var pago = f.querySelector('[name=pago]'), campos = f.querySelector('.cx-pago-campos');
           if (campos && k !== 't') campos.hidden = !pago.checked;
-          f.querySelectorAll('#cx-cod optgroup').forEach(function (g) { g.hidden = g.dataset.tipo !== t; g.disabled = g.dataset.tipo !== t; });
-          if (sel.selectedOptions[0] && sel.selectedOptions[0].dataset.tipo && sel.selectedOptions[0].dataset.tipo !== t) sel.value = '';
+          // No lançamento novo só aparecem as categorias do tipo; na edição, todas (estornos importados)
+          if (!f.elements['id'].value) {
+            f.querySelectorAll('#cx-cod optgroup').forEach(function (g) { g.hidden = g.dataset.tipo !== t; g.disabled = g.dataset.tipo !== t; });
+            if (sel.selectedOptions[0] && sel.selectedOptions[0].dataset.tipo && sel.selectedOptions[0].dataset.tipo !== t) sel.value = '';
+          }
           sel.required = k !== 't';
           f.querySelector('[name=conta_destino]').required = k === 't';
           var rep = f.querySelector('[name=repetir]:checked'), vz = f.querySelector('.cx-vezes');
@@ -745,9 +750,11 @@ function caixa_tela_fluxo(): void
     }
     // Do mês em que as contas começaram até o mês atual (antes não há saldo; depois ainda não aconteceu)
     $contasUn = $un === '' ? $c['contas'] : array_values(array_filter($c['contas'], fn($x) => $x['unidade'] === $un));
-    $inicio = $contasUn ? min(array_column($contasUn, 'data_saldo')) : date('Y-m-d');
     $comLanc = array_map('dh_caixa_data', dh_caixa_ativos($c));
-    $primeiro = substr(min(array_merge([$inicio], $comLanc)), 0, 7);
+    // Os saldos são calculados para trás a partir do saldo informado, então valem desde o 1º lançamento
+    $inicio = min(array_merge([$contasUn ? min(array_column($contasUn, 'data_saldo')) : date('Y-m-d')], $comLanc));
+    $primeiro = substr($inicio, 0, 7);
+    $inicio = date('Y-m-d', strtotime($primeiro . '-01 -1 day'));
     $meses = array_values(array_filter($meses, fn($m) => $m <= date('Y-m') && $m >= $primeiro));
     if (!$meses) {
         $meses = [$ano . '-01'];
@@ -849,7 +856,7 @@ function caixa_tela_cadastros(): void
     ?>
       <details class="cx-importar"<?= !$c['contas'] ? ' open' : '' ?>><summary class="btn secundario">⬆ Importar do Yampa</summary>
         <form method="post" action="./?acao=caixa-importar" enctype="multipart/form-data" class="form-cerveja cx-conta-form"><?= $csrf ?>
-          <p class="dica">Escolha os arquivos .csv que você exportou do Yampa (contas bancárias, plano de contas, centros de custo). Pode escolher todos de uma vez. Conta que já existe com o mesmo nome tem o saldo atualizado.</p>
+          <p class="dica">Escolha os arquivos .csv que você exportou do Yampa (contas bancárias, plano de contas, centros de custo, lançamentos). Pode escolher todos de uma vez. Conta que já existe com o mesmo nome tem o saldo atualizado; lançamento que já foi importado não entra de novo.</p>
           <label>Arquivos <input type="file" name="arquivos[]" accept=".csv,text/csv" multiple required></label>
           <label>As contas novas são de qual unidade? <small>(dá para mudar depois em cada conta)</small>
             <select name="unidade"><?php foreach (DH_CAIXA_UNIDADES as $k => $rot): ?><option value="<?= $k ?>"><?= e($rot) ?></option><?php endforeach; ?></select></label>

@@ -222,7 +222,9 @@ function dh_caixa_realizado_por_cod(array $c, string $mes, string $unidade = '')
         if ($contasUn !== null && !in_array($l['conta'], $contasUn, true)) {
             continue;
         }
-        $r[$l['cod']] = ($r[$l['cod']] ?? 0) + (float) $l['valor_pago'];
+        // Do lado "errado" (devolução de fornecedor, estorno de venda) entra abatendo
+        $sinal = dh_caixa_tipo_do_cod((string) $l['cod']) === $l['tipo'] ? 1 : -1;
+        $r[$l['cod']] = ($r[$l['cod']] ?? 0) + $sinal * (float) $l['valor_pago'];
     }
     return $r;
 }
@@ -334,6 +336,90 @@ function dh_caixa_importar(array &$c, string $nomeArq, string $txt, string $unid
         }
         $c['plano'] = $plano;
         return 'Plano de contas: ' . count($novo) . ' categorias' . ($saiu ? ' (' . $saiu . ' antigas com lançamento ficaram desativadas)' : '');
+    }
+
+    // Lançamentos (Livro Diário): id_yampa;data_agendada;data_realizada;codigo_plano;nome_plano;historico;parcela;conta_bancaria;...
+    if (($cab[0] ?? '') === 'id_yampa') {
+        $col = array_flip($cab);
+        $v = fn(array $l, string $k) => trim((string) ($l[$col[$k] ?? -1] ?? ''));
+        $ja = [];
+        foreach ($c['lancamentos'] as $l) {
+            if (!empty($l['yampa'])) {
+                $ja[$l['yampa']] = true;
+            }
+        }
+        $contas = [];
+        foreach ($c['contas'] as $x) {
+            $contas[mb_strtolower($x['nome'])] = $x['id'];
+        }
+        $plano = array_flip(array_column($c['plano'], 'cod'));
+        $data = fn(string $d) => preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) ? $d : (preg_match('#^(\d{2})/(\d{2})/(\d{4})$#', $d, $m) ? $m[3] . '-' . $m[2] . '-' . $m[1] : '');
+        $num = fn(string $x) => $x === '' ? null : abs(dh_caixa_num($x));
+        $novos = $pulados = $contasNovas = 0;
+        $transf = [];
+        foreach ($dados as $l) {
+            $id = $v($l, 'id_yampa');
+            if ($id === '' || isset($ja[$id])) {
+                $pulados++;
+                continue;
+            }
+            $nomeConta = $v($l, 'conta_bancaria');
+            if ($nomeConta === '') {
+                $pulados++;
+                continue;
+            }
+            if (!isset($contas[mb_strtolower($nomeConta)])) {
+                $nova = ['id' => dh_id_novo('c'), 'nome' => mb_substr($nomeConta, 0, 60), 'unidade' => $unidade, 'saldo_inicial' => 0.0, 'data_saldo' => date('Y-m-d'), 'ativa' => true];
+                $c['contas'][] = $nova;
+                $contas[mb_strtolower($nomeConta)] = $nova['id'];
+                $contasNovas++;
+            }
+            $aReceber = $num($v($l, 'valor_a_receber'));
+            $recebido = $num($v($l, 'valor_recebido'));
+            $aPagar = $num($v($l, 'valor_a_pagar'));
+            $pagoV = $num($v($l, 'valor_pago'));
+            $entrada = $aReceber !== null || $recebido !== null;
+            $previsto = $entrada ? ($aReceber ?? $recebido) : ($aPagar ?? $pagoV);
+            $realizado = $entrada ? $recebido : $pagoV;
+            $dAg = $data($v($l, 'data_agendada'));
+            $dRe = $data($v($l, 'data_realizada'));
+            if ($previsto === null || ($dAg === '' && $dRe === '')) {
+                $pulados++;
+                continue;
+            }
+            $cod = $v($l, 'codigo_plano');
+            $ehTransf = str_starts_with($cod, '15.') || str_starts_with(mb_strtolower($v($l, 'historico')), 'transferência bancária');
+            if (!$ehTransf && !isset($plano[$cod]) && preg_match('/^[3-7](\.\d+)*$/', $cod)) {
+                $c['plano'][] = ['cod' => $cod, 'nome' => mb_substr($v($l, 'nome_plano') ?: $cod, 0, 80), 'ativo' => false];
+                $plano[$cod] = true;
+            }
+            $pago = $dRe !== '' && $realizado !== null;
+            [$pn, $pt] = preg_match('/^(\d+) de (\d+)$/', $v($l, 'parcela'), $m) && (int) $m[2] > 1 ? [(int) $m[1], (int) $m[2]] : [0, 0];
+            $alt = $data($v($l, 'data_ultima_alteracao'));
+            $centro = $v($l, 'centro_custo');
+            $novo = ['id' => dh_id_novo('l') . $novos, 'yampa' => $id, 'tipo' => $entrada ? 'entrada' : 'saida', 'conta' => $contas[mb_strtolower($nomeConta)],
+                'cod' => $ehTransf ? DH_CAIXA_TRANSF : $cod, 'historico' => mb_substr($v($l, 'historico'), 0, 160), 'pessoa' => mb_substr($v($l, 'pessoa'), 0, 80),
+                'centro' => $centro, 'valor' => round($previsto, 2), 'data' => $dAg ?: $dRe, 'pago' => $pago, 'data_pago' => $pago ? $dRe : '', 'valor_pago' => $pago ? round($realizado, 2) : 0,
+                'serie' => '', 'parcela' => $pn, 'parcelas' => $pt, 'transf' => '', 'criado_por' => 'Yampa (importado)', 'criado_em' => ($alt ?: date('Y-m-d')) . ' 00:00:00'];
+            if ($ehTransf) {
+                $transf[($dRe ?: $dAg) . '|' . number_format($previsto, 2, '.', '') . '|' . mb_strtolower($v($l, 'historico'))][] = count($c['lancamentos']);
+            }
+            $c['lancamentos'][] = $novo;
+            $ja[$id] = true;
+            $novos++;
+        }
+        // As duas pontas de cada transferência (saída numa conta, entrada na outra) ficam ligadas
+        foreach ($transf as $idx) {
+            $sai = array_values(array_filter($idx, fn($i) => $c['lancamentos'][$i]['tipo'] === 'saida'));
+            $ent = array_values(array_filter($idx, fn($i) => $c['lancamentos'][$i]['tipo'] === 'entrada'));
+            foreach ($idx as $i) {
+                $c['lancamentos'][$i]['transf'] = 't' . $c['lancamentos'][$i]['yampa'];
+            }
+            for ($k = 0; $k < min(count($sai), count($ent)); $k++) {
+                $c['lancamentos'][$ent[$k]]['transf'] = $c['lancamentos'][$sai[$k]]['transf'];
+            }
+        }
+        return 'Lançamentos: ' . $novos . ' importados' . ($pulados ? ', ' . $pulados . ' já existiam ou sem dados' : '') . ($contasNovas ? ', ' . $contasNovas . ' contas novas' : '');
     }
 
     // Uma coluna "nome": centros de custo ou métodos de pagamento (pelo nome do arquivo)
