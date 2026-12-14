@@ -427,26 +427,34 @@ function escala_acao(string $acao): bool
             dh_escala_salvar($e);
             ir('./?acao=escala-funcoes', 'Funções e diárias salvas.');
 
-        case 'freelancer-ajuste':
-            // Mesmo ajuste do "⋯" da escala (chegada, falta, ajuste, motivo, pago no caixa), feito na hora de pagar
+        case 'freelancer-consumo':
+            // Consumo na casa da semana (pode juntar vários dias): lança ou apaga, abate do pagamento
             exigir_post();
             exigir('freelancers');
             $telaErro = 'freelancers';
             $semana = escala_semana_param();
-            $dia = (string) ($_POST['dia'] ?? '');
-            $k = (int) ($_POST['k'] ?? -1);
             $id = (string) ($_POST['pessoa'] ?? '');
             $e = dh_escala();
-            if (!in_array($dia, dh_semana_dias($semana), true) || ($e['dias'][$dia]['posicoes'][$k]['pessoa'] ?? null) !== $id) {
-                throw new RuntimeException('A escala desse dia mudou. Abra a tela de novo e refaça o ajuste.');
-            }
-            $l = $_POST;
-            $e['dias'][$dia]['posicoes'][$k] = array_merge($e['dias'][$dia]['posicoes'][$k], [
-                'falta' => !empty($l['falta']), 'ajuste' => brassagem_num(str_replace(['−', '+'], ['-', ''], (string) ($l['ajuste'] ?? ''))),
-                'motivo' => mb_substr(trim((string) ($l['motivo'] ?? '')), 0, 80), 'pago_caixa' => brassagem_num($l['pago_caixa'] ?? ''), 'chegada' => dh_escala_hora((string) ($l['chegada'] ?? ''))]);
-            dh_escala_salvar($e);
             $p = dh_escala_pessoa($e, $id);
-            ir('./?acao=freelancers&semana=' . $semana . '&abrir=' . rawurlencode($id), ($p['nome'] ?? 'Freelancer') . ': ajuste de ' . escala_dia_nome($dia, true) . ' salvo.');
+            if (!$p) {
+                throw new RuntimeException('Freelancer não encontrado.');
+            }
+            $volta = './?acao=freelancers&semana=' . $semana . '&abrir=' . rawurlencode($id);
+            if (isset($_POST['apagar'])) {
+                array_splice($e['consumos'][$semana][$id], (int) $_POST['apagar'], 1);
+                if (empty($e['consumos'][$semana][$id])) {
+                    unset($e['consumos'][$semana][$id]);
+                }
+                dh_escala_salvar($e);
+                ir($volta, $p['nome'] . ': consumo apagado.');
+            }
+            $valor = abs((float) brassagem_num(str_replace(['−', '+'], '', (string) ($_POST['valor'] ?? ''))));
+            if ($valor <= 0) {
+                throw new RuntimeException('Informe o valor do consumo.');
+            }
+            $e['consumos'][$semana][$id][] = ['valor' => round($valor, 2), 'motivo' => mb_substr(trim((string) ($_POST['motivo'] ?? '')), 0, 80), 'por' => $usuario['nome'], 'em' => date('Y-m-d H:i:s')];
+            dh_escala_salvar($e);
+            ir($volta, $p['nome'] . ': consumo de ' . dh_moeda($valor) . ' lançado.');
 
         case 'freelancer-pagar':
             // Marca (ou desfaz) o pagamento da semana de um freelancer, guardando o valor e o detalhe do dia
@@ -905,20 +913,22 @@ function escala_tela_freelancers(): void
               <table class="tabela-receita">
                 <?php foreach ($l['itens'] as $it): ?>
                   <tr><td><?= e(escala_dia_nome($it['dia'], true)) ?> · <?= e($it['funcao']) ?> <small><?= e($it['entrada']) ?>–<?= e($it['saida']) ?></small><?= $it['motivo'] !== '' ? '<br><small>' . e($it['motivo']) . '</small>' : '' ?></td>
-                    <td><?= $it['dispensado'] ? '<b style="color:var(--erro)">chegou ' . e($it['chegada']) . ', voltou para casa</b>' : ($it['falta'] ? '<b style="color:var(--erro)">falta</b>' : (!empty($it['sem_diaria']) ? '<a href="./?acao=escala-funcoes" style="color:var(--erro);font-weight:700">⚠ sem diária para ' . e(mb_strtolower(escala_dia_nome($it['dia'], true))) . ': cadastre em Funções</a>' : e(dh_moeda($it['diaria']))) . ($it['desconto_atraso'] > 0 ? '<br><small>chegou ' . e($it['chegada']) . ' · −' . e(dh_moeda($it['desconto_atraso'])) . '</small>' : '')) ?></td><td><?= $it['ajuste'] != 0 ? ($it['ajuste'] > 0 ? '+' : '−') . e(dh_moeda(abs($it['ajuste']))) : '' ?><?= $it['pago_caixa'] > 0 ? '<br><small>pago no caixa −' . e(dh_moeda($it['pago_caixa'])) . '</small>' : '' ?>
-                      <?php $po = $e['dias'][$it['dia']]['posicoes'][$it['k']] ?? []; ?>
-                      <details class="ajuste-linha ajuste-pagamento"><summary title="Chegada, falta, ajuste de valor ou pago no caixa">⋯</summary>
-                        <form method="post" action="./?acao=freelancer-ajuste"><?= $csrf ?><input type="hidden" name="semana" value="<?= $segunda ?>"><input type="hidden" name="dia" value="<?= e($it['dia']) ?>"><input type="hidden" name="k" value="<?= (int) $it['k'] ?>"><input type="hidden" name="pessoa" value="<?= e($id) ?>">
-                          <label>Chegou às <small>(em branco = chegou no horário; atrasado, o desconto sai sozinho)</small><input name="chegada" value="<?= e($po['chegada'] ?? '') ?>" inputmode="numeric" placeholder="ex.: 17:10"></label>
-                          <label class="check"><input type="checkbox" name="falta" value="1" <?= !empty($po['falta']) ? 'checked' : '' ?>> Faltou</label>
-                          <label>Ajuste (R$) <small>(+ hora extra / − desconto, ex.: consumo na casa)</small><input name="ajuste" value="<?= e(($po['ajuste'] ?? '') !== '' ? dh_num($po['ajuste']) : '') ?>" inputmode="decimal" placeholder="ex.: 20 ou -15"></label>
-                          <label>Motivo <input name="motivo" value="<?= e($po['motivo'] ?? '') ?>" maxlength="80" placeholder="ex.: consumo"></label>
-                          <label>Pago no dia pelo caixa (R$) <small>(sangria; desconta do pagamento da semana)</small><input name="pago_caixa" value="<?= e(($po['pago_caixa'] ?? '') !== '' ? dh_num($po['pago_caixa']) : '') ?>" inputmode="decimal" placeholder="0,00"></label>
-                          <button class="btn primario">Salvar ajuste</button>
-                        </form>
-                      </details></td></tr>
+                    <td><?= $it['dispensado'] ? '<b style="color:var(--erro)">chegou ' . e($it['chegada']) . ', voltou para casa</b>' : ($it['falta'] ? '<b style="color:var(--erro)">falta</b>' : (!empty($it['sem_diaria']) ? '<a href="./?acao=escala-funcoes" style="color:var(--erro);font-weight:700">⚠ sem diária para ' . e(mb_strtolower(escala_dia_nome($it['dia'], true))) . ': cadastre em Funções</a>' : e(dh_moeda($it['diaria']))) . ($it['desconto_atraso'] > 0 ? '<br><small>chegou ' . e($it['chegada']) . ' · −' . e(dh_moeda($it['desconto_atraso'])) . '</small>' : '')) ?></td><td><?= $it['ajuste'] != 0 ? ($it['ajuste'] > 0 ? '+' : '−') . e(dh_moeda(abs($it['ajuste']))) : '' ?><?= $it['pago_caixa'] > 0 ? '<br><small>pago no caixa −' . e(dh_moeda($it['pago_caixa'])) . '</small>' : '' ?></td></tr>
                 <?php endforeach; ?>
               </table>
+              <div class="consumo-freela">
+                <?php foreach ($l['consumos'] as $ci => $c): ?>
+                  <div class="consumo-linha"><span>🍺 Consumo<?= $c['motivo'] !== '' ? ' · ' . e($c['motivo']) : '' ?> <small><?= e(date('d/m', strtotime($c['em']))) ?> · <?= e($c['por']) ?></small></span><b>−<?= e(dh_moeda((float) $c['valor'])) ?></b>
+                    <form method="post" action="./?acao=freelancer-consumo" onsubmit="return confirm('Apagar este consumo?');"><?= $csrf ?><input type="hidden" name="semana" value="<?= $segunda ?>"><input type="hidden" name="pessoa" value="<?= e($id) ?>"><input type="hidden" name="apagar" value="<?= (int) $ci ?>"><button class="link-apagar" aria-label="Apagar consumo" title="Apagar">🗑</button></form></div>
+                <?php endforeach; ?>
+                <details class="consumo-novo"><summary class="btn secundario">🍺 Descontar consumo</summary>
+                  <form method="post" action="./?acao=freelancer-consumo"><?= $csrf ?><input type="hidden" name="semana" value="<?= $segunda ?>"><input type="hidden" name="pessoa" value="<?= e($id) ?>">
+                    <label>Valor do consumo (R$) <small>(pode somar vários dias; sai do pagamento da semana)</small><input name="valor" inputmode="decimal" placeholder="ex.: 35,50" required></label>
+                    <label>Descrição <input name="motivo" maxlength="80" placeholder="ex.: chope sex e sáb"></label>
+                    <button class="btn primario">Descontar</button>
+                  </form>
+                </details>
+              </div>
               <?php if ($pg && abs($pg['valor'] - $l['total']) > 0.005): ?><p class="aviso">A escala mudou depois do pagamento: foi pago <?= e(dh_moeda($pg['valor'])) ?>, agora soma <?= e(dh_moeda($l['total'])) ?>.</p><?php endif; ?>
               <div class="card-botoes">
                 <?php if (!$pg): ?>
@@ -932,7 +942,7 @@ function escala_tela_freelancers(): void
           </li>
         <?php endforeach; ?>
       </ul>
-      <p class="dica">Os valores saem da <a href="./?acao=escala&amp;semana=<?= $segunda ?>">escala da semana</a>: diária da função (ou a própria da pessoa) por dia, sem as faltas, mais os ajustes, menos o que já foi pago no dia pelo caixa (sangria). Para um ajuste na hora (ex.: consumo na casa), toque no ⋯ do dia: muda também na escala.</p>
+      <p class="dica">Os valores saem da <a href="./?acao=escala&amp;semana=<?= $segunda ?>">escala da semana</a>: diária da função (ou a própria da pessoa) por dia, sem as faltas, mais os ajustes, menos o que já foi pago no dia pelo caixa (sangria). Consumo na casa: use o botão 🍺 Descontar consumo de cada freelancer. Falta, atraso e hora extra: ajuste na escala.</p>
     <?php
 }
 

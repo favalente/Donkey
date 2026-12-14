@@ -117,7 +117,7 @@ function dh_escala(): array
             if (!$padrao || $padrao === '00:30' || !empty($d['especial'])) {
                 continue;
             }
-            foreach ($d['posicoes'] ?? [] as $k => $pos) {
+            foreach ($d['posicoes'] ?? [] as $pos) {
                 if (($pos['saida'] ?? '') === '00:30') {
                     $e['dias'][$dia]['posicoes'][$k]['saida'] = $padrao;
                 }
@@ -338,13 +338,21 @@ function dh_escala_a_receber(array $e, string $segunda): array
             $caixa = (float) ($pos['pago_caixa'] ?? 0);
             $r[$p['id']] ??= ['pessoa' => $p, 'itens' => [], 'total' => 0.0, 'caixa' => 0.0];
             $semDiaria = !$falta && dh_escala_diaria($e, $pos, $dia) <= 0;
-            $r[$p['id']]['itens'][] = ['sem_diaria' => $semDiaria, 'k' => $k, 'dia' => $dia, 'funcao' => dh_escala_funcao_rotulo($e, $pos['funcao']), 'entrada' => $pos['entrada'], 'saida' => $pos['saida'],
+            $r[$p['id']]['itens'][] = ['sem_diaria' => $semDiaria, 'dia' => $dia, 'funcao' => dh_escala_funcao_rotulo($e, $pos['funcao']), 'entrada' => $pos['entrada'], 'saida' => $pos['saida'],
                 'diaria' => $diaria, 'falta' => $falta, 'ajuste' => $ajuste, 'motivo' => $pos['motivo'] ?? '', 'pago_caixa' => $caixa,
                 'chegada' => $pos['chegada'] ?? '', 'atraso' => $atrasoMin, 'desconto_atraso' => $descAtraso, 'dispensado' => $dispensado];
             // "total" é o que falta pagar na segunda: o que já saiu do caixa no dia (sangria) não entra
             $r[$p['id']]['total'] += $diaria + $ajuste - $caixa;
             $r[$p['id']]['caixa'] += $caixa;
         }
+    }
+    // Consumo na casa (de um ou vários dias), lançado no Financeiro: abate do pagamento da semana
+    foreach ($r as $id => $l) {
+        $cs = $e['consumos'][$segunda][$id] ?? [];
+        $soma = array_sum(array_map(fn($c) => (float) $c['valor'], $cs));
+        $r[$id]['consumos'] = $cs;
+        $r[$id]['consumo'] = $soma;
+        $r[$id]['total'] -= $soma;
     }
     uasort($r, fn($a, $b) => strcoll(dh_sem_acento($a['pessoa']['nome']), dh_sem_acento($b['pessoa']['nome'])));
     return $r;
@@ -360,6 +368,9 @@ function dh_escala_extrato(array $linha, string $segunda): string
                 . (!empty($it['desconto_atraso']) ? ' (chegou ' . $it['chegada'] . ', −' . dh_moeda($it['desconto_atraso']) . ')' : '')))
             . ($it['ajuste'] != 0 ? ' · ajuste ' . ($it['ajuste'] > 0 ? '+' : '−') . dh_moeda(abs($it['ajuste'])) . ($it['motivo'] !== '' ? ' (' . $it['motivo'] . ')' : '') : '')
             . (($it['pago_caixa'] ?? 0) > 0 ? ' · já recebido no caixa ' . dh_moeda($it['pago_caixa']) : '') . "\n";
+    }
+    foreach ($linha['consumos'] ?? [] as $c) {
+        $t .= 'Consumo na casa' . ($c['motivo'] !== '' ? ' (' . $c['motivo'] . ')' : '') . ' · −' . dh_moeda((float) $c['valor']) . "\n";
     }
     return $t . (($linha['caixa'] ?? 0) > 0 ? "\nJá recebido no caixa: " . dh_moeda($linha['caixa']) : '') . "\nA receber: " . dh_moeda($linha['total']);
 }
