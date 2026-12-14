@@ -363,9 +363,9 @@ function dh_caixa_importar(array &$c, string $nomeArq, string $txt, string $unid
         $col = array_flip($cab);
         $v = fn(array $l, string $k) => trim((string) ($l[$col[$k] ?? -1] ?? ''));
         $ja = [];
-        foreach ($c['lancamentos'] as $l) {
+        foreach ($c['lancamentos'] as $i => $l) {
             if (!empty($l['yampa'])) {
-                $ja[$l['yampa']] = true;
+                $ja[$l['yampa']] = $i;
             }
         }
         $contas = [];
@@ -375,11 +375,11 @@ function dh_caixa_importar(array &$c, string $nomeArq, string $txt, string $unid
         $plano = array_flip(array_column($c['plano'], 'cod'));
         $data = fn(string $d) => preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) ? $d : (preg_match('#^(\d{2})/(\d{2})/(\d{4})$#', $d, $m) ? $m[3] . '-' . $m[2] . '-' . $m[1] : '');
         $num = fn(string $x) => $x === '' ? null : abs(dh_caixa_num($x));
-        $novos = $pulados = $contasNovas = 0;
+        $novos = $pulados = $contasNovas = $atualizados = 0;
         $transf = [];
         foreach ($dados as $l) {
             $id = $v($l, 'id_yampa');
-            if ($id === '' || isset($ja[$id])) {
+            if ($id === '') {
                 $pulados++;
                 continue;
             }
@@ -421,6 +421,25 @@ function dh_caixa_importar(array &$c, string $nomeArq, string $txt, string $unid
                 'cod' => $ehTransf ? DH_CAIXA_TRANSF : $cod, 'historico' => mb_substr($v($l, 'historico'), 0, 160), 'pessoa' => mb_substr($v($l, 'pessoa'), 0, 80),
                 'centro' => $centro, 'valor' => round($previsto, 2), 'data' => $dAg ?: $dRe, 'pago' => $pago, 'data_pago' => $pago ? $dRe : '', 'valor_pago' => $pago ? round($realizado, 2) : 0,
                 'serie' => '', 'parcela' => $pn, 'parcelas' => $pt, 'transf' => '', 'criado_por' => 'Yampa (importado)', 'criado_em' => ($alt ?: date('Y-m-d')) . ' 00:00:00'];
+            // Já importado antes: atualiza com o que mudou no Yampa (pago, valor, data...),
+            // a não ser que tenha sido apagado ou editado aqui no site
+            if (isset($ja[$id])) {
+                $i = $ja[$id];
+                $velho = $c['lancamentos'][$i];
+                if (!empty($velho['excluido_em']) || !empty($velho['alterado_em'])) {
+                    $pulados++;
+                    continue;
+                }
+                $campos = ['tipo', 'conta', 'cod', 'historico', 'pessoa', 'centro', 'valor', 'data', 'pago', 'data_pago', 'valor_pago', 'parcela', 'parcelas'];
+                $mud = array_intersect_key($novo, array_flip($campos));
+                if (array_intersect_key($velho, $mud) != $mud) {
+                    $c['lancamentos'][$i] = array_merge($velho, $mud);
+                    $atualizados++;
+                } else {
+                    $pulados++;
+                }
+                continue;
+            }
             if ($ehTransf) {
                 $transf[($dRe ?: $dAg) . '|' . number_format($previsto, 2, '.', '') . '|' . mb_strtolower($v($l, 'historico'))][] = count($c['lancamentos']);
             }
@@ -428,6 +447,29 @@ function dh_caixa_importar(array &$c, string $nomeArq, string $txt, string $unid
             $ja[$id] = true;
             $novos++;
         }
+        // Apagados no Yampa: os importados antes que sumiram do arquivo (mesmas contas e mesmo período)
+        // vão para a lixeira daqui (dá para recuperar)
+        $noArq = $contasArq = [];
+        $dMin = '9999'; $dMax = '0000';
+        foreach ($dados as $l) {
+            $noArq[$v($l, 'id_yampa')] = true;
+            $contasArq[mb_strtolower($v($l, 'conta_bancaria'))] = true;
+            foreach ([$data($v($l, 'data_agendada')), $data($v($l, 'data_realizada'))] as $d) {
+                if ($d !== '') { $dMin = min($dMin, $d); $dMax = max($dMax, $d); }
+            }
+        }
+        $nomeConta = array_column($c['contas'], 'nome', 'id');
+        $sumidos = 0;
+        foreach ($c['lancamentos'] as &$x) {
+            $d = !empty($x['pago']) ? $x['data_pago'] : $x['data'];
+            if (!empty($x['yampa']) && empty($x['excluido_em']) && empty($x['alterado_em']) && !isset($noArq[$x['yampa']])
+                && $d >= $dMin && $d <= $dMax && isset($contasArq[mb_strtolower($nomeConta[$x['conta']] ?? '')])) {
+                $x['excluido_em'] = date('Y-m-d H:i:s');
+                $x['excluido_por'] = 'Importação (apagado no Yampa)';
+                $sumidos++;
+            }
+        }
+        unset($x);
         // As duas pontas de cada transferência (saída numa conta, entrada na outra) ficam ligadas
         foreach ($transf as $idx) {
             $sai = array_values(array_filter($idx, fn($i) => $c['lancamentos'][$i]['tipo'] === 'saida'));
@@ -439,7 +481,7 @@ function dh_caixa_importar(array &$c, string $nomeArq, string $txt, string $unid
                 $c['lancamentos'][$ent[$k]]['transf'] = $c['lancamentos'][$sai[$k]]['transf'];
             }
         }
-        return 'Lançamentos: ' . $novos . ' importados' . ($pulados ? ', ' . $pulados . ' já existiam ou sem dados' : '') . ($contasNovas ? ', ' . $contasNovas . ' contas novas' : '');
+        return 'Lançamentos: ' . $novos . ' importados' . ($atualizados ? ', ' . $atualizados . ' atualizados (mudaram no Yampa)' : '') . ($sumidos ? ', ' . $sumidos . ' foram para Apagados (não estão mais no Yampa)' : '') . ($pulados ? ', ' . $pulados . ' já existiam iguais ou sem dados' : '') . ($contasNovas ? ', ' . $contasNovas . ' contas novas' : '');
     }
 
     // Uma coluna "nome": centros de custo ou métodos de pagamento (pelo nome do arquivo)

@@ -275,14 +275,26 @@ function caixa_acao(string $acao): bool
             exigir('caixa');
             $id = (string) ($_POST['conta'] ?? '');
             $banco = (float) str_replace(',', '.', str_replace('.', '', preg_replace('/[^\d,.-]/', '', (string) ($_POST['saldo_banco'] ?? '')) ?: '0'));
-            $msg = dh_caixa_alterar(function (array &$c) use ($id, $banco, $usuario) {
+            $corrigir = !empty($_POST['corrigir']);
+            $msg = dh_caixa_alterar(function (array &$c) use ($id, $banco, $usuario, $corrigir) {
                 $conta = dh_caixa_conta($c, $id);
                 if (!$conta) {
                     throw new RuntimeException('Conta não encontrada.');
                 }
                 $sist = dh_caixa_saldo($c, $conta, date('Y-m-d'));
-                $c['conferencias'][] = ['conta' => $id, 'data' => date('Y-m-d'), 'saldo_banco' => $banco, 'saldo_sistema' => $sist, 'por' => $usuario['nome'], 'em' => date('Y-m-d H:i:s')];
+                $c['conferencias'][] = ['conta' => $id, 'data' => date('Y-m-d'), 'saldo_banco' => $banco, 'saldo_sistema' => $sist, 'por' => $usuario['nome'], 'em' => date('Y-m-d H:i:s'), 'corrigiu' => $corrigir];
                 $dif = round($banco - $sist, 2);
+                // Passa a valer o saldo informado (hoje); os saldos de antes são recalculados a partir dele
+                if ($corrigir && abs($dif) >= 0.01) {
+                    foreach ($c['contas'] as &$x) {
+                        if ($x['id'] === $id) {
+                            $x['saldo_inicial'] = $banco;
+                            $x['data_saldo'] = date('Y-m-d');
+                        }
+                    }
+                    unset($x);
+                    return $conta['nome'] . ': saldo corrigido para ' . dh_moeda($banco) . ' (estava ' . dh_moeda($sist) . '). ✅';
+                }
                 return abs($dif) < 0.01 ? $conta['nome'] . ': confere com o banco. ✅' : $conta['nome'] . ': diferença de ' . dh_moeda(abs($dif)) . ($dif > 0 ? ' a mais no banco (falta lançar alguma entrada?)' : ' a menos no banco (falta lançar alguma saída?)') . '.';
             });
             ir('./?acao=caixa', $msg);
@@ -616,6 +628,7 @@ function caixa_tela_painel(): void
             <details class="cx-conferir"><summary class="btn secundario">Conferir com o banco</summary>
               <form method="post" action="./?acao=caixa-conferir"><?= $csrf ?><input type="hidden" name="conta" value="<?= e($x['id']) ?>">
                 <label>Quanto o banco mostra hoje? (R$)<input name="saldo_banco" inputmode="decimal" required placeholder="ex.: 1.250,00"></label>
+                <label class="check"><input type="checkbox" name="corrigir" value="1"> Se estiver diferente, corrigir o saldo do sistema para este valor</label>
                 <button class="btn primario">Conferir</button>
               </form>
               <?php if ($cf): $dif = round($cf['saldo_banco'] - $cf['saldo_sistema'], 2); ?><small>Última conferência: <?= e(date('d/m', strtotime($cf['data']))) ?> · <?= abs($dif) < 0.01 ? 'conferiu ✅' : 'diferença de ' . e(dh_moeda(abs($dif))) ?></small><?php endif; ?>
