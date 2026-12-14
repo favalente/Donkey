@@ -1106,7 +1106,7 @@ function caixa_tela_fluxo(): void
       $mesesG = array_values(array_filter($meses, fn($m) => $m < date('Y-m')));
       if (!$mesesG) { return; }
       $meses = $mesesG;
-      $rot = array_map('caixa_mes_curto', $meses);
+      $rot = array_map(fn($m) => mb_substr(DH_MESES[(int) substr($m, 5, 2)], 0, 3), $meses);
       ?>
       <p class="dica">Os gráficos mostram só meses fechados.</p>
       <h2>Lucro operacional mês a mês</h2>
@@ -1306,7 +1306,10 @@ function caixa_grafico_barras(array $rotulos, array $vals, string $nome): string
         $y0 = $y(0); $y1 = $y($v);
         $h = max(1, abs($y1 - $y0));
         $o .= '<rect class="col ' . ($v < 0 ? 'neg' : 's1') . '" x="' . round($cx + $passo * .2, 1) . '" y="' . round(min($y0, $y1), 1) . '" width="' . round($passo * .6, 1) . '" height="' . round($h, 1) . '" rx="3"/>';
-        $o .= '<text class="eixo" x="' . round($cx + $passo / 2, 1) . '" y="' . ($H - 12) . '" text-anchor="middle">' . e($r) . '</text>';
+        $pulo = max(1, (int) ceil(max(array_map('mb_strlen', $rotulos)) * 11 / $passo));
+        if ($i % $pulo === 0) {
+            $o .= '<text class="eixo" x="' . round($cx + $passo / 2, 1) . '" y="' . ($H - 12) . '" text-anchor="middle">' . e($r) . '</text>';
+        }
         $o .= '<rect class="alvo" x="' . round($cx, 1) . '" y="0" width="' . round($passo, 1) . '" height="' . ($H - $base) . '"><title>' . e($r . "\n" . $nome . ': ' . dh_moeda($v)) . '</title></rect>';
     }
     return $o . '</svg>';
