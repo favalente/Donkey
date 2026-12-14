@@ -346,8 +346,20 @@ function caixa_acao(string $acao): bool
             $un = isset(DH_CAIXA_UNIDADES[$_POST['unidade'] ?? '']) ? $_POST['unidade'] : array_key_first(DH_CAIXA_UNIDADES);
             $lista = [];
             foreach ((array) ($arqs['name'] ?? []) as $k => $nome) {
-                if (($arqs['error'][$k] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_uploaded_file($arqs['tmp_name'][$k]) && $arqs['size'][$k] < 5 * 1024 * 1024) {
-                    $lista[] = [(string) $nome, (string) file_get_contents($arqs['tmp_name'][$k])];
+                $err = $arqs['error'][$k] ?? UPLOAD_ERR_NO_FILE;
+                if (in_array($err, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+                    throw new RuntimeException('O arquivo "' . $nome . '" é grande demais para enviar. Tente de novo por um navegador atualizado (Chrome ou Edge), que compacta o arquivo antes de enviar.');
+                }
+                if ($err === UPLOAD_ERR_OK && is_uploaded_file($arqs['tmp_name'][$k]) && $arqs['size'][$k] < 8 * 1024 * 1024) {
+                    $txt = (string) file_get_contents($arqs['tmp_name'][$k]);
+                    // O navegador manda compactado (gzip) para caber no limite de envio do servidor
+                    if (str_starts_with($txt, "\x1f\x8b")) {
+                        $txt = (string) @gzdecode($txt, 40 * 1024 * 1024);
+                        $nome = preg_replace('/\.gz$/i', '', (string) $nome);
+                    }
+                    if ($txt !== '') {
+                        $lista[] = [(string) $nome, $txt];
+                    }
                 }
             }
             if (!$lista) {
@@ -356,10 +368,14 @@ function caixa_acao(string $acao): bool
             // Plano primeiro, contas depois (a ordem dos arquivos não importa)
             $ordem = fn(array $x) => str_contains(strtolower($x[0]), 'plano') ? 0 : (str_contains($x[1], 'id_yampa') ? 3 : (str_contains(strtolower($x[0]), 'conta') ? 1 : 2));
             usort($lista, fn($a, $b) => $ordem($a) <=> $ordem($b));
-            $feito = dh_caixa_alterar(function (array &$c) use ($lista, $un) {
+            $completo = !empty($_POST['completo']);
+            $feito = dh_caixa_alterar(function (array &$c) use ($lista, $un, $completo) {
                 $r = [];
                 foreach ($lista as [$nome, $txt]) {
                     $r[] = dh_caixa_importar($c, $nome, $txt, $un);
+                }
+                if ($completo) {
+                    $r[] = dh_caixa_saldo_pelo_historico($c);
                 }
                 return $r;
             });
@@ -1127,8 +1143,28 @@ function caixa_tela_cadastros(): void
     ?>
       <details class="cx-importar"<?= !$c['contas'] ? ' open' : '' ?>><summary class="btn secundario">⬆ Importar do Yampa</summary>
         <form method="post" action="./?acao=caixa-importar" enctype="multipart/form-data" class="form-cerveja cx-conta-form"><?= $csrf ?>
-          <p class="dica">Escolha os arquivos .csv que você exportou do Yampa (contas bancárias, plano de contas, centros de custo, lançamentos). Pode escolher todos de uma vez. Conta que já existe com o mesmo nome tem o saldo atualizado; lançamento que já foi importado não entra de novo.</p>
-          <label>Arquivos <input type="file" name="arquivos[]" accept=".csv,text/csv" multiple required></label>
+          <p class="dica">Escolha os arquivos .csv que você exportou do Yampa (contas bancárias, plano de contas, centros de custo, lançamentos). Pode escolher todos de uma vez. Conta que já existe com o mesmo nome tem o saldo atualizado; lançamento que já foi importado não entra de novo (se mudou no Yampa, é atualizado).</p>
+          <label>Arquivos <input type="file" name="arquivos[]" accept=".csv,text/csv" multiple required id="cx-arquivos"></label>
+          <label class="check"><input type="checkbox" name="completo" value="1" id="cx-completo"> É o arquivo de lançamentos de <b>todos os anos</b> (desde o começo): calcular o saldo das contas só pelos lançamentos</label>
+          <script>
+          (function () {
+            var inp = document.getElementById('cx-arquivos'), form = inp.form;
+            inp.addEventListener('change', function () { if ([].some.call(this.files, function (f) { return /todos/i.test(f.name); })) document.getElementById('cx-completo').checked = true; });
+            // Arquivos grandes vão compactados (o servidor só aceita até 2 MB por arquivo)
+            form.addEventListener('submit', function (ev) {
+              if (!window.CompressionStream || !inp.files.length) return;
+              ev.preventDefault();
+              var btn = form.querySelector('button'); btn.disabled = true; btn.textContent = 'Enviando… (pode levar um minuto)';
+              var fd = new FormData(form); fd.delete('arquivos[]');
+              Promise.all([].map.call(inp.files, function (f) {
+                return new Response(f.stream().pipeThrough(new CompressionStream('gzip'))).blob().then(function (b) { fd.append('arquivos[]', b, f.name + '.gz'); });
+              })).then(function () {
+                return fetch(form.action, { method: 'POST', body: fd, credentials: 'same-origin' });
+              }).then(function (r) { return r.text().then(function (h) { history.replaceState(null, '', r.url); document.open(); document.write(h); document.close(); }); })
+                .catch(function () { btn.disabled = false; btn.textContent = 'Importar'; alert('Não deu para enviar. Confira a internet e tente de novo.'); });
+            });
+          })();
+          </script>
           <label>As contas novas são de qual unidade? <small>(dá para mudar depois em cada conta)</small>
             <select name="unidade"><?php foreach (DH_CAIXA_UNIDADES as $k => $rot): ?><option value="<?= $k ?>"><?= e($rot) ?></option><?php endforeach; ?></select></label>
           <button class="btn primario">Importar</button>

@@ -135,18 +135,27 @@ function dh_caixa_contas_ativas(array $c, string $unidade = ''): array
 // Saldo da conta no fim do dia $data: saldo informado + o que foi pago/recebido depois da data do saldo
 function dh_caixa_saldo(array $c, array $conta, string $data): float
 {
+    // Movimentos pagos de cada conta, montados uma vez por página (são milhares de lançamentos)
+    static $mov = null, $chave = null;
+    // (dentro de uma mesma página os lançamentos não mudam: toda alteração termina num redirecionamento)
+    $k = count($c['lancamentos']) . '|' . ($c['lancamentos'] ? end($c['lancamentos'])['id'] : '');
+    if ($chave !== $k) {
+        $mov = [];
+        foreach (dh_caixa_ativos($c) as $l) {
+            if (!empty($l['pago'])) {
+                $mov[$l['conta']][] = [$l['data_pago'], $l['tipo'] === 'entrada' ? (float) $l['valor_pago'] : -(float) $l['valor_pago']];
+            }
+        }
+        $chave = $k;
+    }
     $s = (float) $conta['saldo_inicial'];
     $base = $conta['data_saldo'];
-    foreach (dh_caixa_ativos($c) as $l) {
-        if ($l['conta'] !== $conta['id'] || empty($l['pago'])) {
-            continue;
-        }
-        $d = $l['data_pago'];
+    foreach ($mov[$conta['id']] ?? [] as [$d, $v]) {
         if ($d > $base && $d <= $data) {
-            $s += $l['tipo'] === 'entrada' ? (float) $l['valor_pago'] : -(float) $l['valor_pago'];
+            $s += $v;
         } elseif ($d <= $base && $data < $base && $d > $data) {
             // Saldo numa data anterior à do saldo informado: desfaz o que veio depois
-            $s -= $l['tipo'] === 'entrada' ? (float) $l['valor_pago'] : -(float) $l['valor_pago'];
+            $s -= $v;
         }
     }
     return round($s, 2);
@@ -422,7 +431,7 @@ function dh_caixa_importar(array &$c, string $nomeArq, string $txt, string $unid
             // centenas de lançamentos diferentes), então a série é: tipo + descrição + conta + categoria + total
             $tl = $v($l, 'tipo_lancamento');
             $serie = $pt && !$ehTransf && $tl !== '' && $tl !== 'single'
-                ? 'y' . substr(md5(implode('|', [$tl, $v($l, 'id_grupo'), mb_strtolower($v($l, 'historico')), mb_strtolower($nomeConta), $cod, $pt])), 0, 12) : '';
+                ? ($v($l, 'id_serie') !== '' ? 'y' . $v($l, 'id_serie') : 'y' . substr(md5(implode('|', [$tl, $v($l, 'id_grupo'), mb_strtolower($v($l, 'historico')), mb_strtolower($nomeConta), $cod, $pt])), 0, 12)) : '';
             $alt = $data($v($l, 'data_ultima_alteracao'));
             $centro = $v($l, 'centro_custo');
             $novo = ['id' => dh_id_novo('l') . $novos, 'yampa' => $id, 'tipo' => $entrada ? 'entrada' : 'saida', 'conta' => $contas[mb_strtolower($nomeConta)],
@@ -602,4 +611,26 @@ function dh_caixa_previsao(array $c, string $un, int $meses, string $base): arra
         $r[] = ['mes' => $m, 'inicio' => $ini, 'entradas' => $ent, 'saidas' => $sai, 'nao_op' => $no, 'fim' => $saldo, 'fonte' => $fonte];
     }
     return $r;
+}
+
+// Com o histórico completo (desde o 1º lançamento), o saldo de cada conta sai só da soma dos
+// lançamentos, começando em zero: não depende de um saldo exportado num certo horário
+function dh_caixa_saldo_pelo_historico(array &$c): string
+{
+    $primeiro = [];
+    foreach (dh_caixa_ativos($c) as $l) {
+        $d = !empty($l['pago']) ? $l['data_pago'] : $l['data'];
+        if ($d !== '' && (!isset($primeiro[$l['conta']]) || $d < $primeiro[$l['conta']])) {
+            $primeiro[$l['conta']] = $d;
+        }
+    }
+    $n = 0;
+    foreach ($c['contas'] as &$x) {
+        $x['saldo_inicial'] = 0.0;
+        $x['data_saldo'] = date('Y-m-d', strtotime(($primeiro[$x['id']] ?? date('Y-m-d')) . ' -1 day'));
+        $x['saldo_pelo_historico'] = true;
+        $n++;
+    }
+    unset($x);
+    return 'Saldos de ' . $n . ' contas calculados pelo histórico completo';
 }
