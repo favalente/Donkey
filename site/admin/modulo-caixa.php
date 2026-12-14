@@ -92,7 +92,7 @@ function caixa_acao(string $acao): bool
             $conta = (string) ($_POST['conta'] ?? '');
             $pago = !empty($_POST['pago']);
             $dados = ['tipo' => $tipo, 'conta' => $conta, 'cod' => $cod, 'historico' => $hist, 'pessoa' => caixa_txt('pessoa', 80),
-                'centro' => in_array($_POST['centro'] ?? '', DH_CAIXA_CENTROS, true) ? $_POST['centro'] : '', 'valor' => $valor, 'data' => $data,
+                'centro' => in_array($_POST['centro'] ?? '', dh_caixa_centros(dh_caixa()), true) ? $_POST['centro'] : '', 'valor' => $valor, 'data' => $data,
                 'pago' => $pago, 'data_pago' => $pago ? caixa_data_post('data_pago', $data) : '', 'valor_pago' => $pago ? (caixa_valor_post('valor_pago') ?: $valor) : 0];
             $repetir = (string) ($_POST['repetir'] ?? 'unico');
             $vezes = max(1, min(120, (int) ($_POST['vezes'] ?? 1)));
@@ -296,6 +296,33 @@ function caixa_acao(string $acao): bool
                 throw new RuntimeException('Categoria não encontrada.');
             });
             ir('./?acao=caixa-cadastros#plano', $msg);
+
+        case 'caixa-importar':
+            // Planilhas exportadas do Yampa (pode mandar várias de uma vez)
+            exigir_post();
+            exigir('caixa');
+            $telaErro = 'caixa-cadastros';
+            $arqs = $_FILES['arquivos'] ?? null;
+            $un = isset(DH_CAIXA_UNIDADES[$_POST['unidade'] ?? '']) ? $_POST['unidade'] : array_key_first(DH_CAIXA_UNIDADES);
+            $lista = [];
+            foreach ((array) ($arqs['name'] ?? []) as $k => $nome) {
+                if (($arqs['error'][$k] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_uploaded_file($arqs['tmp_name'][$k]) && $arqs['size'][$k] < 5 * 1024 * 1024) {
+                    $lista[] = [(string) $nome, (string) file_get_contents($arqs['tmp_name'][$k])];
+                }
+            }
+            if (!$lista) {
+                throw new RuntimeException('Escolha os arquivos (.csv) exportados do Yampa.');
+            }
+            // Plano primeiro, contas depois (a ordem dos arquivos não importa)
+            usort($lista, fn($a, $b) => (str_contains(strtolower($b[0]), 'plano') <=> str_contains(strtolower($a[0]), 'plano')));
+            $feito = dh_caixa_alterar(function (array &$c) use ($lista, $un) {
+                $r = [];
+                foreach ($lista as [$nome, $txt]) {
+                    $r[] = dh_caixa_importar($c, $nome, $txt, $un);
+                }
+                return $r;
+            });
+            ir('./?acao=caixa-cadastros', 'Importado. ' . implode(' · ', $feito) . '.');
 
         case 'caixa-exportar':
             // Planilha (abre no Excel) dos lançamentos do mês
@@ -641,7 +668,7 @@ function caixa_tela_lancamento(): void
         <label data-so="es">Fornecedor ou cliente <small>(opcional)</small><input name="pessoa" list="cx-pessoas" maxlength="80" value="<?= e($v('pessoa')) ?>" autocomplete="off"></label>
         <datalist id="cx-pessoas"><?php foreach ($pessoas as $x): ?><option value="<?= e($x) ?>"><?php endforeach; ?></datalist>
         <label data-so="es">Centro de custo <small>(opcional)</small>
-          <select name="centro"><option value="">—</option><?php foreach (DH_CAIXA_CENTROS as $x): ?><option <?= $v('centro') === $x ? 'selected' : '' ?>><?= e($x) ?></option><?php endforeach; ?></select></label>
+          <select name="centro"><option value="">—</option><?php foreach (dh_caixa_centros($c) as $x): ?><option <?= $v('centro') === $x ? 'selected' : '' ?>><?= e($x) ?></option><?php endforeach; ?></select></label>
 
         <label class="check cx-pago" data-so="es"><input type="checkbox" name="pago" value="1" <?= $pago ? 'checked' : '' ?>> <span data-so="e">Já recebi</span><span data-so="s">Já paguei</span></label>
         <div class="cx-pago-campos" data-so="es">
@@ -820,6 +847,16 @@ function caixa_tela_cadastros(): void
         <?php
     };
     ?>
+      <details class="cx-importar"<?= !$c['contas'] ? ' open' : '' ?>><summary class="btn secundario">⬆ Importar do Yampa</summary>
+        <form method="post" action="./?acao=caixa-importar" enctype="multipart/form-data" class="form-cerveja cx-conta-form"><?= $csrf ?>
+          <p class="dica">Escolha os arquivos .csv que você exportou do Yampa (contas bancárias, plano de contas, centros de custo). Pode escolher todos de uma vez. Conta que já existe com o mesmo nome tem o saldo atualizado.</p>
+          <label>Arquivos <input type="file" name="arquivos[]" accept=".csv,text/csv" multiple required></label>
+          <label>As contas novas são de qual unidade? <small>(dá para mudar depois em cada conta)</small>
+            <select name="unidade"><?php foreach (DH_CAIXA_UNIDADES as $k => $rot): ?><option value="<?= $k ?>"><?= e($rot) ?></option><?php endforeach; ?></select></label>
+          <button class="btn primario">Importar</button>
+        </form>
+      </details>
+
       <h2>Contas (bancos e caixa)</h2>
       <ul class="cx-cad-lista">
         <?php foreach ($c['contas'] as $x): ?>

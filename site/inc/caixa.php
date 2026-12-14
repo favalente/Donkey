@@ -12,33 +12,13 @@ const DH_CAIXA_TRANSF = 'transf';
 // Grupos do fluxo de caixa (1º número do código do plano de contas)
 const DH_CAIXA_GRUPOS = ['3' => 'Receita / Faturamento', '4' => 'Custos variáveis', '5' => 'Despesas fixas', '6' => 'Investimentos', '7' => 'Movimentações não operacionais'];
 
-// Plano de contas inicial (o mesmo usado até hoje); dá para incluir, renomear e desativar em Cadastros
+// Plano de contas inicial: o mesmo do Yampa, com os mesmos códigos; dá para incluir, renomear e desativar em Cadastros
 const DH_CAIXA_PLANO_PADRAO = [
-    '3' => 'Receita / Faturamento',
-    '3.1' => 'Receita de vendas', '3.1.1' => 'Salão', '3.1.2' => 'Delivery App DH', '3.1.3' => 'Delivery', '3.1.4' => 'Cervejaria', '3.1.5' => 'Eventos', '3.1.6' => 'Rendimentos em conta', '3.1.7' => 'Transferência entre sedes',
-    '4' => 'Custos variáveis',
-    '4.1' => 'Tributários e financeiros', '4.1.1' => 'Simples Federal', '4.1.2' => 'Boletos bancários', '4.1.3' => 'Taxas de cartão', '4.1.4' => 'ISS', '4.1.5' => 'Outros tributos',
-    '4.2' => 'Produtos e serviços', '4.2.1' => 'Fornecedores cozinha', '4.2.2' => 'Fornecedores salão', '4.2.3' => 'Fornecedores cervejaria', '4.2.4' => 'Mão de obra terceirizada', '4.2.5' => 'Malte / lúpulo', '4.2.6' => 'Fornecedores diversos',
-    '4.3' => 'Comissões', '4.3.1' => 'Vendedores', '4.3.2' => 'Parceiros',
-    '4.5' => 'Outros custos com produtos ou serviços',
-    '5' => 'Despesas fixas',
-    '5.1' => 'Financeiras', '5.1.1' => 'Tarifas bancárias', '5.1.2' => 'Aluguel e tarifas da operadora de cartão', '5.1.3' => 'DOC / TED', '5.1.4' => 'Outras financeiras',
-    '5.2' => 'Administrativas', '5.2.1' => 'Telefone e internet', '5.2.2' => 'Celular', '5.2.3' => 'Energia elétrica', '5.2.4' => 'Aluguel e condomínio', '5.2.5' => 'Água', '5.2.6' => 'IPTU',
-    '5.2.7' => 'VT / gasolina / estacionamento / táxi', '5.2.8' => 'Almoço / supermercado / lanches', '5.2.9' => 'Correios', '5.2.10' => 'Cartórios', '5.2.11' => 'Outras administrativas',
-    '5.3' => 'Pessoal', '5.3.1' => 'Salário', '5.3.2' => 'Bolsa de estágio', '5.3.3' => 'VT e VR', '5.3.4' => 'Rescisão', '5.3.5' => 'FGTS', '5.3.6' => 'INSS / federação / sindicato',
-    '5.3.7' => 'Pró-labores', '5.3.8' => 'Plano de saúde', '5.3.9' => 'Freelas', '5.3.10' => 'Outras de pessoal',
-    '5.4' => 'Serviços de terceiros', '5.4.1' => 'Contador', '5.4.2' => 'TI', '5.4.3' => 'Advogado', '5.4.4' => 'Responsável técnico', '5.4.5' => 'Segurança', '5.4.6' => 'Atração musical',
-    '5.4.7' => 'Marketing e publicidade', '5.4.8' => 'Outros serviços',
-    '5.5' => 'Materiais e equipamentos', '5.5.1' => 'Manutenção de equipamentos da cervejaria', '5.5.2' => 'Softwares', '5.5.3' => 'Material de expediente / manutenção / limpeza',
-    '5.5.4' => 'Manutenção de veículo', '5.5.5' => 'Manutenção predial', '5.5.6' => 'Outros materiais',
-    '6' => 'Investimentos',
-    '6.1' => 'Marketing', '6.1.1' => 'Papelaria', '6.1.2' => 'Site / internet', '6.1.3' => 'Mídias / propaganda', '6.1.4' => 'Eventos', '6.1.5' => 'Outros de marketing',
-    '6.2' => 'Bens materiais', '6.2.1' => 'Equipamentos de informática', '6.2.2' => 'Reformas / estrutura', '6.2.3' => 'Mobiliário', '6.2.4' => 'Outros bens',
-    '6.3' => 'Desenvolvimento empresarial', '6.3.1' => 'Consultoria', '6.3.2' => 'Treinamentos', '6.3.3' => 'Outros de desenvolvimento',
-    '6.4' => 'Outros investimentos',
-    '7' => 'Movimentações não operacionais',
-    '7.1' => 'Entradas não operacionais', '7.1.1' => 'Empréstimos obtidos', '7.1.2' => 'Capitalização dos sócios', '7.1.3' => 'Venda de equipamentos usados', '7.1.4' => 'Outras entradas',
-    '7.2' => 'Saídas não operacionais', '7.2.1' => 'Pagamento de empréstimos', '7.2.2' => 'Juros bancários e por atraso', '7.2.3' => 'Pagamento de dívidas passadas', '7.2.4' => 'Distribuição de lucros', '7.2.5' => 'Outras saídas',
+    '3' => 'Receita/Faturamento', '3.1' => 'Receita de Vendas', '3.1.1' => 'Receita de Vendas Salão', '3.1.2' => 'Receita de Vendas Delivery App DH', '3.1.3' => 'Receita de Vendas Delivery', '3.1.4' => 'Receita de Vendas Cervejaria', '3.1.5' => 'Receita de Vendas Eventos', '3.1.6' => 'Rendimentos em conta', '3.1.7' => 'Transferencia entre Sedes',
+    '4' => 'Custos Variáveis', '4.1' => 'Custos Tributários e Financeiros', '4.1.1' => 'Simples Federal', '4.1.2' => 'Boletos Bancários', '4.1.3' => 'Taxas Cartão', '4.1.4' => 'ISS', '4.1.5' => 'Outros Tributos', '4.2' => 'Custos com Produtos e Serviços', '4.2.1' => 'Fornecedores Cozinha', '4.2.2' => 'Fornecedores Salao', '4.2.3' => 'Fornecedores Cervejaria', '4.2.4' => 'Mão de Obra Terceirizada', '4.2.5' => 'Malte / Lupulo', '4.2.6' => 'Fornecedores Diversos', '4.3' => 'Custos com Comissões', '4.3.1' => 'Comissão para Vendedores', '4.3.2' => 'Comissão com Parceiros', '4.5' => 'Outros Custos com Produtos ou Serviços',
+    '5' => 'Despesas Fixas', '5.1' => 'Despesas Financeiras', '5.1.1' => 'Tarifas Bancárias', '5.1.2' => 'Aluguel e Tarifas Operadora Cartão', '5.1.3' => 'DOC/TED', '5.1.99' => 'Outros Custos com Despesas Financeiras', '5.2' => 'Despesas Administrativas', '5.2.1' => 'Telefone e Internet', '5.2.2' => 'Celular', '5.2.3' => 'Energia Elétrica', '5.2.4' => 'Aluguel e Condomínio', '5.2.5' => 'Água', '5.2.6' => 'IPTU', '5.2.7' => 'VTs / Gasolina / Estacionamento / Táxi', '5.2.8' => 'Almoço / Supermercado / Lanches', '5.2.9' => 'Correios', '5.2.10' => 'Cartórios', '5.2.99' => 'Outras Despesas Administrativas', '5.3' => 'Despesas com Pessoal', '5.3.1' => 'Salário de Funcionários', '5.3.2' => 'Bolsa de Estágio', '5.3.3' => 'VT e VR', '5.3.4' => 'Rescisão', '5.3.5' => 'FGTS', '5.3.6' => 'INSS - Federação - Sindicato', '5.3.7' => 'Pro-Labores', '5.3.8' => 'Plano de Saúde', '5.3.9' => 'FREELAS', '5.3.99' => 'Outras Despesas com Pessoal', '5.4' => 'Despesas com Serviços de Terceiros', '5.4.1' => 'Contador', '5.4.2' => 'TI', '5.4.3' => 'Ass Jur Advogado', '5.4.4' => 'Resp Tecnico', '5.4.5' => 'Segurança', '5.4.6' => 'ATRAÇÃO MUSICAL', '5.4.7' => 'Marketing e Publicidade', '5.4.99' => 'Outras Despesas com Serviços de Terceiros', '5.5' => 'Despesas com Materiais e Equipamentos', '5.5.1' => 'Manutenção Equipamentos Cervejaria', '5.5.2' => 'Softwares', '5.5.3' => 'Materiais de Expediente/Manutenção/Limpeza', '5.5.4' => 'Manutenção Veículo', '5.5.5' => 'Manutenção Predial', '5.5.99' => 'Outras Despesas com Materiais',
+    '6' => 'Investimentos', '6.1' => 'Investimentos em Marketing', '6.1.1' => 'Papelaria', '6.1.2' => 'Site / Internet', '6.1.3' => 'Mídias/ Propaganda', '6.1.4' => 'Eventos', '6.1.99' => 'Outros Investimentos em Marketing', '6.2' => 'Investimentos em Bens Materiais', '6.2.1' => 'Compra de Equipamentos de Informática', '6.2.2' => 'Reformas / Estrutura', '6.2.3' => 'Mobiliário', '6.2.99' => 'Outros Investimentos em Bens Materiais', '6.3' => 'Investimentos em Desenvolvimento Empresarial', '6.3.1' => 'Consultoria', '6.3.2' => 'Treinamentos', '6.3.99' => 'Outros Investimentos Desenv. Empresarial', '6.4' => 'Outros investimentos',
+    '7' => 'Movimentações Não Operacionais', '7.1' => 'Entradas Não Operacionais', '7.1.1' => 'Empréstimos Obtidos', '7.1.2' => 'Capitalização dos Sócios', '7.1.3' => 'Venda de Equipamentos Usados', '7.1.99' => 'Outras Entradas Não Operacionais', '7.2' => 'Saídas Não Operacionais', '7.2.1' => 'Pagamento de Empréstimos', '7.2.2' => 'Juros Bancários e por Atraso', '7.2.3' => 'Pagamento de Dívidas Passadas', '7.2.4' => 'Distribuição de Lucros', '7.2.99' => 'Outras Saídas Não Operacionais',
 ];
 
 function dh_caixa(): array
@@ -262,4 +242,111 @@ function dh_caixa_dre(array $porCod): array
     $pe = $rec > 0 && $mc > 0 ? $df / ($mc / $rec) : null;
     $peInv = $rec > 0 && $mc > 0 ? ($df + $inv) / ($mc / $rec) : null;
     return ['receita' => $rec, 'cv' => $cv, 'mc' => $mc, 'df' => $df, 'loai' => $loai, 'inv' => $inv, 'lo' => $lo, 'noe' => $noe, 'rl' => $lo + $noe, 'pe' => $pe, 'pe_inv' => $peInv];
+}
+
+function dh_caixa_centros(array $c): array
+{
+    return !empty($c['centros']) ? $c['centros'] : DH_CAIXA_CENTROS;
+}
+
+// ---- Importação das planilhas exportadas do Yampa (contas, plano de contas, centros de custo, métodos) ----
+
+function dh_caixa_csv_linhas(string $txt): array
+{
+    $txt = preg_replace('/^\xEF\xBB\xBF/', '', $txt);
+    if (!mb_check_encoding($txt, 'UTF-8')) {
+        $txt = mb_convert_encoding($txt, 'UTF-8', 'Windows-1252');
+    }
+    $linhas = preg_split('/\r\n|\r|\n/', trim($txt));
+    $sep = substr_count($linhas[0] ?? '', ';') >= substr_count($linhas[0] ?? '', ',') ? ';' : ',';
+    $r = [];
+    foreach ($linhas as $l) {
+        if (trim($l) !== '') {
+            $r[] = array_map('trim', str_getcsv($l, $sep, '"', ''));
+        }
+    }
+    return $r;
+}
+
+// "22968,30" / "-1.085,87" → float
+function dh_caixa_num(string $v): float
+{
+    $neg = str_contains($v, '-');
+    $n = (float) (dh_valor($v) ?: 0);
+    return $neg ? -$n : $n;
+}
+
+// Reconhece o arquivo pelo cabeçalho (e pelo nome, para os de uma coluna só) e importa; devolve o que fez
+function dh_caixa_importar(array &$c, string $nomeArq, string $txt, string $unidade): string
+{
+    $linhas = dh_caixa_csv_linhas($txt);
+    $cab = array_map(fn($x) => mb_strtolower($x), $linhas[0] ?? []);
+    $dados = array_slice($linhas, 1);
+    $arq = mb_strtolower($nomeArq);
+
+    // Contas bancárias: nome;banco;saldo_em_dd_mm_aaaa;ativa
+    if (($cab[0] ?? '') === 'nome' && isset($cab[2]) && preg_match('/^saldo_em_(\d{2})_(\d{2})_(\d{4})$/', $cab[2], $m)) {
+        $data = $m[3] . '-' . $m[2] . '-' . $m[1];
+        $novas = $atual = 0;
+        foreach ($dados as $l) {
+            $nome = mb_substr($l[0] ?? '', 0, 60);
+            if ($nome === '') {
+                continue;
+            }
+            $x = ['saldo_inicial' => dh_caixa_num($l[2] ?? '0'), 'data_saldo' => $data, 'ativa' => !in_array(mb_strtolower($l[3] ?? 'sim'), ['nao', 'não', 'n', 'false', '0'], true)];
+            foreach ($c['contas'] as $k => $y) {
+                if (mb_strtolower($y['nome']) === mb_strtolower($nome)) {
+                    $c['contas'][$k] = array_merge($y, $x);
+                    $atual++;
+                    continue 2;
+                }
+            }
+            $c['contas'][] = $x + ['id' => dh_id_novo('c'), 'nome' => $nome, 'unidade' => $unidade, 'banco' => mb_substr($l[1] ?? '', 0, 10)];
+            $novas++;
+        }
+        return 'Contas: ' . $novas . ' novas' . ($atual ? ', ' . $atual . ' atualizadas' : '') . ' (saldo de ' . date('d/m/Y', strtotime($data)) . ')';
+    }
+
+    // Plano de contas: codigo;nome;codigo_pai;grupo (só os grupos 3 a 7; acertos de caixa ficam de fora)
+    if (($cab[0] ?? '') === 'codigo' && ($cab[1] ?? '') === 'nome') {
+        $novo = [];
+        foreach ($dados as $l) {
+            $cod = $l[0] ?? '';
+            if (preg_match('/^[3-7](\.\d+)*$/', $cod) && ($l[1] ?? '') !== '') {
+                $novo[$cod] = mb_substr($l[1], 0, 80);
+            }
+        }
+        if (!$novo) {
+            throw new RuntimeException('O plano de contas veio vazio.');
+        }
+        $usados = array_flip(array_column($c['lancamentos'], 'cod'));
+        $plano = [];
+        foreach ($novo as $cod => $nome) {
+            $plano[] = ['cod' => (string) $cod, 'nome' => $nome, 'ativo' => true];
+        }
+        // O que não veio e já tem lançamento fica, desativado (para os lançamentos não perderem a categoria)
+        $saiu = 0;
+        foreach ($c['plano'] as $p) {
+            if (!isset($novo[$p['cod']]) && isset($usados[$p['cod']])) {
+                $plano[] = ['cod' => $p['cod'], 'nome' => $p['nome'], 'ativo' => false];
+                $saiu++;
+            }
+        }
+        $c['plano'] = $plano;
+        return 'Plano de contas: ' . count($novo) . ' categorias' . ($saiu ? ' (' . $saiu . ' antigas com lançamento ficaram desativadas)' : '');
+    }
+
+    // Uma coluna "nome": centros de custo ou métodos de pagamento (pelo nome do arquivo)
+    if ($cab === ['nome']) {
+        $nomes = array_values(array_unique(array_filter(array_map(fn($l) => mb_substr($l[0] ?? '', 0, 40), $dados))));
+        if (str_contains($arq, 'metodo') || str_contains($arq, 'método') || str_contains($arq, 'pagamento')) {
+            $c['metodos'] = $nomes;
+            return 'Formas de pagamento: ' . count($nomes);
+        }
+        if (str_contains($arq, 'centro')) {
+            $c['centros'] = $nomes;
+            return 'Centros de custo: ' . count($nomes);
+        }
+    }
+    throw new RuntimeException('Não reconheci o arquivo "' . $nomeArq . '". Envie os arquivos exportados do Yampa (contas, plano de contas, centros de custo).');
 }
