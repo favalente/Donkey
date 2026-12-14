@@ -50,6 +50,7 @@ function caixa_acao(string $acao): bool
         case 'caixa-cadastros':
         case 'caixa-lancamento':
         case 'caixa-previsao':
+        case 'caixa-prolabore':
             exigir('caixa');
             return true;
 
@@ -381,6 +382,36 @@ function caixa_acao(string $acao): bool
             });
             ir('./?acao=caixa-cadastros', 'Importado. ' . implode(' · ', $feito) . '.');
 
+        case 'caixa-recategorizar':
+            // Muda a categoria de vários lançamentos de uma vez (ex.: unificar o pró-labore)
+            exigir_post();
+            exigir('caixa');
+            $telaErro = 'caixa-prolabore';
+            $ids = array_values(array_filter(array_map('strval', (array) ($_POST['ids'] ?? []))));
+            $cod = (string) ($_POST['cod'] ?? '');
+            if (!$ids) {
+                throw new RuntimeException('Marque pelo menos um lançamento.');
+            }
+            $n = dh_caixa_alterar(function (array &$c) use ($ids, $cod, $usuario) {
+                if (!isset(dh_caixa_folhas($c, 'saida', false)[$cod])) {
+                    throw new RuntimeException('Escolha a categoria.');
+                }
+                $quais = array_flip($ids);
+                $n = 0;
+                foreach ($c['lancamentos'] as &$l) {
+                    if (isset($quais[$l['id']]) && empty($l['excluido_em']) && $l['tipo'] === 'saida' && (string) $l['cod'] !== $cod) {
+                        $l['cod_antes'] = $l['cod'];
+                        $l['cod'] = $cod;
+                        $l['alterado_por'] = $usuario['nome'];
+                        $l['alterado_em'] = date('Y-m-d H:i:s');
+                        $n++;
+                    }
+                }
+                unset($l);
+                return $n;
+            });
+            ir('./?acao=caixa-prolabore', $n . ' lançamento' . ($n === 1 ? '' : 's') . ' mudado' . ($n === 1 ? '' : 's') . ' de categoria.');
+
         case 'caixa-integra-freelas':
             exigir_post();
             exigir('caixa');
@@ -510,7 +541,7 @@ function caixa_lista(array $c, string $mes, string $ver, string $conta, string $
 
 function caixa_tela(string $tela): bool
 {
-    $telas = ['caixa' => 'caixa_tela_painel', 'caixa-diario' => 'caixa_tela_diario', 'caixa-fluxo' => 'caixa_tela_fluxo', 'caixa-cadastros' => 'caixa_tela_cadastros', 'caixa-lancamento' => 'caixa_tela_lancamento', 'caixa-previsao' => 'caixa_tela_previsao'];
+    $telas = ['caixa' => 'caixa_tela_painel', 'caixa-diario' => 'caixa_tela_diario', 'caixa-fluxo' => 'caixa_tela_fluxo', 'caixa-cadastros' => 'caixa_tela_cadastros', 'caixa-lancamento' => 'caixa_tela_lancamento', 'caixa-previsao' => 'caixa_tela_previsao', 'caixa-prolabore' => 'caixa_tela_prolabore'];
     if (!isset($telas[$tela])) {
         return false;
     }
@@ -1196,6 +1227,9 @@ function caixa_tela_cadastros(): void
       </ul>
       <details class="cx-nova-conta"<?= !$c['contas'] ? ' open' : '' ?>><summary class="btn primario">＋ Nova conta</summary><?php $form(null); ?></details>
 
+      <h2>🧹 Arrumar categorias</h2>
+      <p><a class="btn secundario" href="./?acao=caixa-prolabore">Unificar pró-labore dos sócios</a></p>
+
       <h2 id="freelas">🔗 Pagamento de freelancers</h2>
       <?php $cf = dh_caixa_cfg_freelas($c); $ativas = dh_caixa_contas_ativas($c); ?>
       <p class="dica">Quando alguém marca um freelancer como pago em <a href="./?acao=freelancers">Financeiro → Freelancers</a>, o pagamento já entra aqui como saída paga, com o nome da pessoa e a semana. No botão de pagar dá para trocar a conta. Desfazer o pagamento manda o lançamento para Apagados.</p>
@@ -1402,5 +1436,66 @@ function caixa_tela_previsao(): void
         <?php if (!$temNaoOp): ?><p><b>As parcelas dos empréstimos ainda não estão lançadas</b>, então a previsão não as inclui. Lance cada empréstimo como <a href="./?acao=caixa-lancamento&amp;tipo=saida">Saída</a> → “Pagamento de empréstimos” → “Todo mês” com o número de parcelas que faltam.</p><?php endif; ?>
         <p>É uma estimativa: serve para ver a tendência e o mês de risco, não o valor exato.</p>
       </div>
+    <?php
+}
+
+// ---- 🧹 Unificar o pró-labore dos sócios ----
+function caixa_tela_prolabore(): void
+{
+    global $csrf;
+    $c = dh_caixa();
+    caixa_topo('caixa-cadastros', '🧹 Unificar pró-labore dos sócios');
+    $socios = array_column(dh_escala()['socios'] ?? [], 'nome');
+    $cand = dh_caixa_prolabore_candidatos($c, $socios);
+    $mapa = dh_caixa_plano_mapa($c);
+    $destino = isset($mapa['5.3.7']) ? '5.3.7' : '';
+    $porAno = [];
+    foreach (dh_caixa_ativos($c) as $l) {
+        if ((string) $l['cod'] === '5.3.7' && !empty($l['pago'])) {
+            $porAno[substr($l['data_pago'], 0, 4)] = ($porAno[substr($l['data_pago'], 0, 4)] ?? 0) + (float) $l['valor_pago'];
+        }
+    }
+    krsort($porAno);
+    $lista = function (array $idx, bool $marcado) use ($c, $mapa) {
+        $tot = 0.0;
+        foreach ($idx as $i) {
+            $l = $c['lancamentos'][$i];
+            $tot += dh_caixa_valor($l);
+            ?>
+            <li><label class="check cx-recat"><input type="checkbox" name="ids[]" value="<?= e($l['id']) ?>" <?= $marcado ? 'checked' : '' ?>>
+              <span><b><?= e($l['historico'] !== '' ? $l['historico'] : '—') ?></b><small><?= e(date('d/m/Y', strtotime(dh_caixa_data($l)))) ?> · hoje em: <?= e($mapa[(string) $l['cod']]['nome'] ?? $l['cod']) ?><?= $l['pessoa'] !== '' ? ' · ' . e($l['pessoa']) : '' ?></small></span>
+              <strong><?= e(dh_moeda(dh_caixa_valor($l))) ?></strong></label></li>
+            <?php
+        }
+        return $tot;
+    };
+    ?>
+      <p><a href="./?acao=caixa-cadastros">‹ Voltar para Contas e categorias</a></p>
+      <p class="dica">No Yampa o pró-labore ficou espalhado com vários nomes ("PRO LAB", "SAL SÓCIOS", "SAL + PRO LAB"…), quase sempre em <b>Outras Despesas com Pessoal</b>. Aqui estão os lançamentos que parecem ser dos sócios. Confira, desmarque o que não for e toque no botão para levar todos para <b>Pró-Labores</b>.</p>
+      <?php if (!$socios): ?><p class="aviso">Dica: marcando quem são os sócios em <a href="./?acao=escala#gerentes">Escala → Gerentes</a>, também aparecem lançamentos como "SAL FULANO".</p><?php endif; ?>
+      <?php if (!$destino): ?><p class="aviso">A categoria Pró-Labores (5.3.7) não existe no plano de contas.</p><?php return; endif; ?>
+      <?php if (!$cand['prolabore'] && !$cand['gerencia']): ?>
+        <p class="cx-frase ok">✓ Não achei pró-labore fora da categoria Pró-Labores.</p>
+      <?php else: ?>
+      <form method="post" action="./?acao=caixa-recategorizar" class="cx-recat-form" onsubmit="var n = this.querySelectorAll('[name=&quot;ids[]&quot;]:checked').length; return n > 0 && confirm('Mudar ' + n + ' lançamento(s) para Pró-Labores?');"><?= $csrf ?>
+        <input type="hidden" name="cod" value="<?= e($destino) ?>">
+        <?php if ($cand['prolabore']): ?>
+          <h2>Pró-labore (<?= count($cand['prolabore']) ?>)</h2>
+          <ul class="cx-recat-lista"><?php $t1 = $lista($cand['prolabore'], true); ?></ul>
+          <p class="dica">Total: <b><?= e(dh_moeda($t1)) ?></b></p>
+        <?php endif; ?>
+        <?php if ($cand['gerencia']): ?>
+          <h2>Gerência (<?= count($cand['gerencia']) ?>) <small class="cx-sub">vem desmarcado</small></h2>
+          <p class="dica">Pagamento dos dias de gerente dos sócios. Se para vocês isso também é retirada dos sócios, marque. Se preferir manter separado, deixe como está.</p>
+          <ul class="cx-recat-lista"><?php $t2 = $lista($cand['gerencia'], false); ?></ul>
+          <p class="dica">Total: <b><?= e(dh_moeda($t2)) ?></b></p>
+        <?php endif; ?>
+        <div class="barra-salvar"><button class="btn primario largo">Levar os marcados para Pró-Labores</button></div>
+      </form>
+      <?php endif; ?>
+      <?php if ($porAno): ?>
+        <h2>Pró-Labores por ano <small class="cx-sub">o que já está na categoria</small></h2>
+        <ul class="cx-pesos"><?php foreach ($porAno as $a => $v): ?><li><span><?= e((string) $a) ?></span><strong><?= e(dh_moeda($v)) ?></strong></li><?php endforeach; ?></ul>
+      <?php endif; ?>
     <?php
 }

@@ -700,3 +700,42 @@ function dh_caixa_desfazer_freela(array &$c, array $ids, string $quem): int
     unset($l);
     return $n;
 }
+
+// ---- Unificar o pró-labore dos sócios (no Yampa ficou espalhado com vários nomes) ----
+
+// Lançamentos de saída que parecem pró-labore (ou gerência) dos sócios e não estão em Pró-Labores (5.3.7).
+// $socios: nomes dos sócios (Escala → Gerentes), para achar "SAL FULANO", "SAL FUL/BEL"...
+function dh_caixa_prolabore_candidatos(array $c, array $socios): array
+{
+    $norm = fn(string $s) => strtoupper(dh_sem_acento(mb_strtolower($s)));
+    $nomes = [];
+    foreach ($socios as $s) {
+        $p = $norm(explode(' ', trim((string) $s))[0] ?? '');
+        if (strlen($p) >= 3) {
+            $nomes[] = preg_quote($p, '/');
+            $nomes[] = preg_quote(substr($p, 0, 3), '/') . '(?![A-Z])';
+        }
+    }
+    $reNomes = $nomes ? '/\bSAL(ARIO)?\b.*\b(' . implode('|', array_unique($nomes)) . ')/' : null;
+    $r = ['prolabore' => [], 'gerencia' => []];
+    foreach ($c['lancamentos'] as $i => $l) {
+        $cod = (string) $l['cod'];
+        if (!empty($l['excluido_em']) || $l['tipo'] !== 'saida' || $cod === '5.3.7' || !str_starts_with($cod, '5.')) {
+            continue;
+        }
+        $h = $norm((string) $l['historico']);
+        // Rescisão, férias, cozinha...: é funcionário com o mesmo nome, não sócio
+        if ($cod === '5.3.4' || preg_match('/\b(RESC|RESCISAO|FERIAS|COZ|COZINHA|ASSESS|ASS|CHEF|VT|VR)\b/', $h)) {
+            continue;
+        }
+        // Gerência só quando o texto é só isso (SAL GERENCIA, GER SOCIOS ABR 25...), sem nome de outra pessoa
+        $resto = trim(preg_replace('/\b(SAL|SALARIO|PG|GER|GERENCIA|GERENCIAS|GERENCIAL|SOCIOS?|DH|JAN|FEV|MAR|MARCO|ABR|MAI|MAIO|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\b|[\d\/.\-+%]/', ' ', $h));
+        if (preg_match('/PRO\s*-?\s*LAB/', $h) || preg_match('/\bSAL(ARIO)?S?\b.*\bSOCIOS?\b/', $h) || preg_match('/^[\d\s\/-]*SOCIOS\b/', $h)
+            || preg_match('/\bPRO\s*-?\s*SOCIOS\b/', $h) || ($reNomes && preg_match($reNomes, $h))) {
+            $r['prolabore'][] = $i;
+        } elseif (preg_match('/\bGER(ENCIA|ENCIAL|ENCIAS)?\b/', $h) && str_starts_with($cod, '5.3') && $resto === '') {
+            $r['gerencia'][] = $i;
+        }
+    }
+    return $r;
+}
