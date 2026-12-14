@@ -225,6 +225,49 @@ function escala_acao(string $acao): bool
             dh_escala_salvar($e);
             ir('./?acao=escala&semana=' . escala_semana_param() . '#gerentes', 'Sócios salvos.');
 
+        case 'escala-disponibilidade':
+            // Texto de disponibilidade do grupo: guarda para mostrar a sugestão (ainda não muda a escala)
+            exigir_post();
+            exigir('escala');
+            $telaErro = 'escala';
+            $segunda = escala_semana_param();
+            $texto = mb_substr((string) ($_POST['texto'] ?? ''), 0, 8000);
+            if (!dh_escala_ler_disponibilidade($texto)) {
+                throw new RuntimeException('Não achei nomes com dias no texto. Cole a lista como vai no grupo (ex.: "Lídia: terça a quinta").');
+            }
+            $_SESSION['escala_disp'][$segunda] = $texto;
+            ir('./?acao=escala&semana=' . $segunda . '#sugestao');
+
+        case 'escala-sugestao':
+            // Aplica (ou descarta) a sugestão: preenche só as vagas e os dias vazios; quem já estava fica
+            exigir_post();
+            exigir('escala');
+            $telaErro = 'escala';
+            $segunda = escala_semana_param();
+            $texto = (string) ($_SESSION['escala_disp'][$segunda] ?? '');
+            if (!empty($_POST['descartar']) || $texto === '') {
+                unset($_SESSION['escala_disp'][$segunda]);
+                ir('./?acao=escala&semana=' . $segunda, 'Sugestão descartada.');
+            }
+            $e = dh_escala();
+            $disp = dh_escala_disp_pessoas($e, dh_escala_ler_disponibilidade($texto));
+            $sug = dh_escala_sugerir($e, $segunda, $disp);
+            $n = 0;
+            foreach ($sug as $dia => $x) {
+                if (!$x['posicoes']) {
+                    continue;
+                }
+                $n += count(array_filter($x['posicoes'], fn($p) => !empty($p['sugerido'])));
+                $antes = $e['dias'][$dia] ?? [];
+                $e['dias'][$dia] = ['posicoes' => array_map(fn($p) => array_diff_key($p, ['sugerido' => 1]) + ['falta' => false, 'ajuste' => '', 'motivo' => '', 'pago_caixa' => '', 'chegada' => ''], $x['posicoes']),
+                    'especial' => !empty($antes['especial']), 'por' => $usuario['nome'], 'em' => date('Y-m-d H:i:s')];
+            }
+            // Quem disse que podia em cada dia (para avisar quem ficou de fora)
+            $e['disponibilidade'][$segunda] = array_map(fn($d) => $d['dias'], $disp);
+            dh_escala_salvar($e);
+            unset($_SESSION['escala_disp'][$segunda]);
+            ir('./?acao=escala&semana=' . $segunda, 'Sugestão aplicada: ' . $n . ' vagas preenchidas. Confira cada dia e ajuste o que quiser.');
+
         case 'escala-copiar-dia':
             // Copia as posições de outro dia (o dia anterior ou o mesmo dia da semana passada)
             exigir_post();
@@ -461,6 +504,7 @@ function escala_tela_semana(): void
           <?php endforeach; ?>
         </nav>
       <?php endif; ?>
+      <?php escala_bloco_disponibilidade($e, $segunda); ?>
       <?php escala_card_gerentes($e, $segunda); ?>
       <h1 class="so-impressao">Escala · semana de <?= date('d/m', strtotime($segunda)) ?> a <?= date('d/m', strtotime($segunda . ' +6 days')) ?></h1>
       <div class="botoes-semana sem-impressao">
@@ -477,7 +521,9 @@ function escala_tela_semana(): void
       <div class="dias-escala">
         <?php foreach ($dias as $n => $dia): $pos = $e['dias'][$dia]['posicoes'] ?? []; $antes = date('Y-m-d', strtotime($dia . ' -1 day')); while (!isset(DH_ESCALA_DIAS_ABERTOS[(int) date('N', strtotime($antes))]) && empty($e['dias'][$antes]['posicoes']) && $antes > date('Y-m-d', strtotime($dia . ' -7 days'))) { $antes = date('Y-m-d', strtotime($antes . ' -1 day')); } $semPassada = date('Y-m-d', strtotime($dia . ' -7 days')); ?>
           <section class="dia-escala" id="dia-<?= $dia ?>">
+            <?php $foraDia = array_filter(array_keys($e['disponibilidade'][$segunda] ?? []), fn($id) => in_array((int) date('N', strtotime($dia)), $e['disponibilidade'][$segunda][$id], true) && !in_array($id, array_column($pos, 'pessoa'), true)); ?>
             <h2 class="dia-titulo"><?= e(mb_strtoupper(escala_dia_nome($dia))) ?><?= !empty($e['dias'][$dia]['especial']) ? ' ⭐' : '' ?><?php if ($pos): $preench = count(array_filter($pos, fn($p) => $p['pessoa'] !== '')); ?> <small><?= $preench ?> de <?= count($pos) ?> preenchidas</small><?php endif; ?></h2>
+            <?php if ($foraDia): ?><p class="fora-dia sem-impressao">⚠ Disponível neste dia e fora da escala: <b><?= e(implode(', ', array_map(fn($id) => dh_escala_pessoa($e, $id)['nome'] ?? '?', $foraDia))) ?></b></p><?php endif; ?>
             <?php if (!$pos): ?>
               <p class="dica sem-impressao">Sem escala ainda.</p>
               <div class="botoes-dia sem-impressao">
@@ -1010,5 +1056,51 @@ function escala_tela_gerentes_pagamento(): void
           </li>
         <?php endforeach; ?>
       </ul>
+    <?php
+}
+
+// 📋 Disponibilidade da semana: cola o texto do grupo e vê a sugestão de escala antes de aplicar
+function escala_bloco_disponibilidade(array $e, string $segunda): void
+{
+    global $csrf;
+    $texto = (string) ($_SESSION['escala_disp'][$segunda] ?? '');
+    ?>
+      <details class="disp-semana sem-impressao" id="sugestao"<?= $texto !== '' ? ' open' : '' ?>>
+        <summary>📋 Montar a escala pela disponibilidade do grupo</summary>
+        <?php if ($texto === ''): ?>
+          <p class="dica">Cole a lista que vai no grupo ("Lídia: terça a quinta", "Nicoly: todos os dias"…). O sistema sugere a escala da semana: preenche as vagas de cada dia com quem pode, priorizando quem costuma fazer aquela função, e avisa quem ficou de fora. Nada muda antes de você aplicar.</p>
+          <form method="post" action="./?acao=escala-disponibilidade" class="form-cerveja">
+            <?= $csrf ?><input type="hidden" name="semana" value="<?= e($segunda) ?>">
+            <textarea name="texto" rows="10" required placeholder="*Escala 15 a 20/12*&#10;• Lídia: terça a quinta&#10;• Nicoly: todos os dias&#10;• Bia: sexta"></textarea>
+            <button class="btn primario">Ver a sugestão</button>
+          </form>
+        <?php else:
+            $e2 = $e;
+            $disp = dh_escala_disp_pessoas($e2, dh_escala_ler_disponibilidade($texto));
+            $sug = dh_escala_sugerir($e2, $segunda, $disp);
+            $novos = array_filter($disp, fn($d) => $d['novo']);
+            $nomeDe = fn($id) => dh_escala_pessoa($e2, $id)['nome'] ?? '?';
+            ?>
+          <p class="dica"><b><?= count($disp) ?> pessoas</b> na lista. Em <span class="sug-nova">destaque</span>, o que a sugestão preenche; o resto já estava na escala. <?= $novos ? 'Serão cadastradas como freelancer: <b>' . e(implode(', ', array_column($novos, 'nome'))) . '</b> (confira se não é alguém com o nome escrito diferente).' : '' ?></p>
+          <div class="sug-dias">
+            <?php foreach ($sug as $dia => $x): ?>
+              <div class="sug-dia">
+                <h3><?= e(escala_dia_nome($dia)) ?><?= $x['formacao'] ? ' <small>(formação da semana passada)</small>' : '' ?></h3>
+                <?php if (!$x['posicoes']): ?><p class="dica">Sem escala nem formação para copiar: monte este dia à mão.</p><?php endif; ?>
+                <ul>
+                  <?php foreach ($x['posicoes'] as $p): ?>
+                    <li class="<?= !empty($p['sugerido']) ? 'sug-nova' : '' ?><?= ($p['pessoa'] ?? '') === '' ? ' sug-vaga' : '' ?>"><span><?= e(dh_escala_funcao_rotulo($e2, $p['funcao'])) ?></span><b><?= ($p['pessoa'] ?? '') !== '' ? e($nomeDe($p['pessoa'])) : 'vaga sem ninguém' ?></b></li>
+                  <?php endforeach; ?>
+                </ul>
+                <?php if ($x['sobra']): ?><p class="sug-sobra">Disponível e sem vaga: <b><?= e(implode(', ', array_map($nomeDe, $x['sobra']))) ?></b></p><?php endif; ?>
+              </div>
+            <?php endforeach; ?>
+          </div>
+          <div class="botoes-link">
+            <form method="post" action="./?acao=escala-sugestao" onsubmit="return confirm('Aplicar a sugestão? Só as vagas e os dias vazios são preenchidos.');"><?= $csrf ?><input type="hidden" name="semana" value="<?= e($segunda) ?>"><button class="btn primario">✅ Aplicar a sugestão</button></form>
+            <form method="post" action="./?acao=escala-sugestao"><?= $csrf ?><input type="hidden" name="semana" value="<?= e($segunda) ?>"><input type="hidden" name="descartar" value="1"><button class="btn secundario">Descartar</button></form>
+          </div>
+        <?php endif; ?>
+      </details>
     <?php
 }

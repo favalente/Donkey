@@ -439,3 +439,157 @@ function dh_escala_gerentes_mes(array $e, string $mes): array
     }
     return $r;
 }
+
+// ---- Disponibilidade da semana (o texto que vai no grupo) → sugestão de escala ----
+// "• Lídia: terça a quinta", "Nicoly: todos os dias", "Carliane terça a sexta", "Bia:Sexta"
+const DH_ESCALA_DIAS_NOMES = ['seg' => 1, 'ter' => 2, 'qua' => 3, 'qui' => 4, 'sex' => 5, 'sab' => 6, 'dom' => 7];
+
+function dh_escala_dia_num(string $p): ?int
+{
+    $p = substr(dh_sem_acento(mb_strtolower(trim($p))), 0, 3);
+    return DH_ESCALA_DIAS_NOMES[$p] ?? null;
+}
+
+// Devolve [nome => [números dos dias 1..7]] (só os dias em que a casa abre)
+function dh_escala_ler_disponibilidade(string $texto): array
+{
+    $abertos = array_keys(DH_ESCALA_DIAS_ABERTOS);
+    $diaRe = '(segunda|terca|terça|quarta|quinta|sexta|sabado|sábado|domingo)(?:-feira)?';
+    $r = [];
+    foreach (preg_split('/\R/u', $texto) as $ln) {
+        $ln = trim(preg_replace('/^[\s•\-\*\.·⁠\x{2060}\x{200B}]+/u', '', $ln));
+        if ($ln === '' || preg_match('/^\*?escala\b/iu', $ln)) {
+            continue;
+        }
+        $min = dh_sem_acento(mb_strtolower($ln));
+        // Nome: antes dos dois-pontos ou antes do primeiro dia da semana / "todos"
+        if (str_contains($ln, ':')) {
+            [$nome, $resto] = array_map('trim', explode(':', $ln, 2));
+        } elseif (preg_match('/^(.+?)\s+(' . dh_sem_acento($diaRe) . '|todos)/u', $min, $m)) {
+            $nome = trim(mb_substr($ln, 0, mb_strlen($m[1])));
+            $resto = mb_substr($ln, mb_strlen($m[1]));
+        } else {
+            continue;
+        }
+        $nome = trim(preg_replace('/[\x{2060}\x{200B}]/u', '', $nome), " *_·-");
+        $resto = dh_sem_acento(mb_strtolower($resto));
+        if ($nome === '') {
+            continue;
+        }
+        $dias = [];
+        if (preg_match('/todos|todo dia|semana toda|semana inteira/', $resto)) {
+            $dias = $abertos;
+        } else {
+            // Intervalos "terça a quinta" / "quarta à domingo" / "terça até sexta"
+            if (preg_match_all('/' . dh_sem_acento($diaRe) . '\s*(?:a|ate|-)\s*' . dh_sem_acento($diaRe) . '/u', $resto, $mm, PREG_SET_ORDER)) {
+                foreach ($mm as $x) {
+                    $de = dh_escala_dia_num($x[1]);
+                    $ate = dh_escala_dia_num($x[2]);
+                    if ($de && $ate) {
+                        for ($d = $de; ; $d = $d % 7 + 1) {
+                            $dias[] = $d;
+                            if ($d === $ate) {
+                                break;
+                            }
+                        }
+                    }
+                    $resto = str_replace($x[0], ' ', $resto);
+                }
+            }
+            if (preg_match_all('/' . dh_sem_acento($diaRe) . '/u', $resto, $mm)) {
+                foreach ($mm[1] as $x) {
+                    $dias[] = dh_escala_dia_num($x);
+                }
+            }
+        }
+        $dias = array_values(array_unique(array_filter($dias, fn($d) => in_array($d, $abertos, true))));
+        sort($dias);
+        if ($dias) {
+            $r[$nome] = $dias;
+        }
+    }
+    return $r;
+}
+
+// Liga cada nome da lista a uma pessoa do cadastro: nome igual; senão, o primeiro nome (se for de uma só
+// pessoa e ela não estiver também na lista com o nome completo). Quem não for achado é cadastrado.
+function dh_escala_disp_pessoas(array &$e, array $lista): array
+{
+    $chave = fn($n) => dh_sem_acento(mb_strtolower(trim(preg_replace('/\s+/u', ' ', $n))));
+    $daLista = array_map($chave, array_keys($lista));
+    $r = [];
+    foreach ($lista as $nome => $dias) {
+        $k = $chave($nome);
+        $achado = null;
+        foreach ($e['pessoas'] as $p) {
+            if ($chave($p['nome']) === $k) {
+                $achado = $p['id'];
+            }
+        }
+        if (!$achado) {
+            $cands = array_filter($e['pessoas'], fn($p) => !empty($p['ativo']) && (str_starts_with($chave($p['nome']) . ' ', $k . ' ') || str_starts_with($k . ' ', $chave($p['nome']) . ' '))
+                && !in_array($chave($p['nome']), $daLista, true));
+            if (count($cands) === 1) {
+                $achado = array_values($cands)[0]['id'];
+            }
+        }
+        $novo = !$achado;
+        $achado ??= dh_escala_pessoa_por_nome($e, $nome);
+        $r[$achado] = ['nome' => $nome, 'dias' => array_values(array_unique(array_merge($r[$achado]['dias'] ?? [], $dias))), 'novo' => $novo];
+    }
+    return $r;
+}
+
+// Sugestão da semana: preenche as vagas de cada dia (o dia sem escala ganha a formação do mesmo dia da
+// semana passada) com quem está disponível, preferindo quem mais fez aquela função nas últimas 8 semanas
+// e equilibrando os dias de cada um. Devolve, por dia, as posições sugeridas e quem sobrou.
+function dh_escala_sugerir(array $e, string $segunda, array $disp): array
+{
+    $hist = [];
+    for ($w = 1; $w <= 8; $w++) {
+        foreach (dh_semana_dias(date('Y-m-d', strtotime($segunda . ' -' . (7 * $w) . ' days'))) as $d) {
+            foreach ($e['dias'][$d]['posicoes'] ?? [] as $p) {
+                if (($p['pessoa'] ?? '') !== '') {
+                    $hist[$p['pessoa']][$p['funcao']] = ($hist[$p['pessoa']][$p['funcao']] ?? 0) + 1;
+                }
+            }
+        }
+    }
+    $semana = [];
+    $r = [];
+    foreach (dh_semana_dias($segunda) as $dia) {
+        $n = (int) date('N', strtotime($dia));
+        if (!isset(DH_ESCALA_DIAS_ABERTOS[$n])) {
+            continue;
+        }
+        $pos = $e['dias'][$dia]['posicoes'] ?? [];
+        $formacao = false;
+        if (!$pos) {
+            $antes = date('Y-m-d', strtotime($dia . ' -7 days'));
+            $pos = array_map(fn($p) => ['funcao' => $p['funcao'], 'pessoa' => '', 'entrada' => $p['entrada'], 'saida' => $p['saida'], 'radio' => !empty($p['radio'])], $e['dias'][$antes]['posicoes'] ?? []);
+            $formacao = (bool) $pos;
+        }
+        // Fixos da semana passada voltam no mesmo lugar (eles não mandam disponibilidade)
+        if ($formacao) {
+            foreach ($e['dias'][date('Y-m-d', strtotime($dia . ' -7 days'))]['posicoes'] ?? [] as $k => $p) {
+                if (($p['pessoa'] ?? '') !== '' && (dh_escala_pessoa($e, $p['pessoa'])['tipo'] ?? '') === 'fixo') {
+                    $pos[$k]['pessoa'] = $p['pessoa'];
+                }
+            }
+        }
+        $ocupados = array_filter(array_column($pos, 'pessoa'));
+        $livres = array_values(array_filter(array_keys($disp), fn($id) => in_array($n, $disp[$id]['dias'], true) && !in_array($id, $ocupados, true)));
+        foreach ($pos as $k => $p) {
+            if (($p['pessoa'] ?? '') !== '' || !$livres) {
+                continue;
+            }
+            usort($livres, fn($a, $b) => [-($hist[$a][$p['funcao']] ?? 0), $semana[$a] ?? 0, count($disp[$a]['dias'])] <=> [-($hist[$b][$p['funcao']] ?? 0), $semana[$b] ?? 0, count($disp[$b]['dias'])]);
+            $id = array_shift($livres);
+            $pos[$k]['pessoa'] = $id;
+            $pos[$k]['sugerido'] = true;
+            $semana[$id] = ($semana[$id] ?? 0) + 1;
+        }
+        $r[$dia] = ['posicoes' => $pos, 'sobra' => $livres, 'vagas' => count(array_filter($pos, fn($p) => ($p['pessoa'] ?? '') === '')), 'formacao' => $formacao];
+    }
+    return $r;
+}
