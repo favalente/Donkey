@@ -49,6 +49,7 @@ function caixa_acao(string $acao): bool
         case 'caixa-fluxo':
         case 'caixa-cadastros':
         case 'caixa-lancamento':
+        case 'caixa-previsao':
             exigir('caixa');
             return true;
 
@@ -326,6 +327,22 @@ function caixa_acao(string $acao): bool
             });
             ir('./?acao=caixa-cadastros', 'Importado. ' . implode(' · ', $feito) . '.');
 
+        case 'caixa-metas':
+            // Metas em % da receita (em branco = sem meta)
+            exigir_post();
+            exigir('caixa');
+            $metas = [];
+            foreach ((array) ($_POST['meta'] ?? []) as $cod => $v) {
+                $v = str_replace(',', '.', trim((string) $v));
+                if ($v !== '' && is_numeric($v) && (float) $v > 0 && (float) $v <= 100 && preg_match('/^[4-6](\.\d+)?$/', (string) $cod)) {
+                    $metas[(string) $cod] = round((float) $v, 1);
+                }
+            }
+            dh_caixa_alterar(function (array &$c) use ($metas) {
+                $c['metas'] = $metas;
+            });
+            ir('./?acao=caixa', 'Metas salvas.');
+
         case 'caixa-exportar':
             // Planilha (abre no Excel) dos lançamentos do mês
             exigir('caixa');
@@ -399,7 +416,7 @@ function caixa_lista(array $c, string $mes, string $ver, string $conta, string $
 
 function caixa_tela(string $tela): bool
 {
-    $telas = ['caixa' => 'caixa_tela_painel', 'caixa-diario' => 'caixa_tela_diario', 'caixa-fluxo' => 'caixa_tela_fluxo', 'caixa-cadastros' => 'caixa_tela_cadastros', 'caixa-lancamento' => 'caixa_tela_lancamento'];
+    $telas = ['caixa' => 'caixa_tela_painel', 'caixa-diario' => 'caixa_tela_diario', 'caixa-fluxo' => 'caixa_tela_fluxo', 'caixa-cadastros' => 'caixa_tela_cadastros', 'caixa-lancamento' => 'caixa_tela_lancamento', 'caixa-previsao' => 'caixa_tela_previsao'];
     if (!isset($telas[$tela])) {
         return false;
     }
@@ -411,7 +428,7 @@ function caixa_tela(string $tela): bool
 function caixa_topo(string $ativa, string $titulo): void
 {
     $un = caixa_unidade();
-    $abas = ['caixa' => ['Painel', '📊'], 'caixa-diario' => ['Lançamentos', '📒'], 'caixa-fluxo' => ['Fluxo de caixa', '📈'], 'caixa-cadastros' => ['Contas e categorias', '⚙️']];
+    $abas = ['caixa' => ['Painel', '📊'], 'caixa-diario' => ['Lançamentos', '📒'], 'caixa-fluxo' => ['Fluxo de caixa', '📈'], 'caixa-previsao' => ['Previsão', '🔮'], 'caixa-cadastros' => ['Contas e categorias', '⚙️']];
     $aqui = './?acao=' . $ativa . (isset($_GET['mes']) ? '&mes=' . rawurlencode((string) $_GET['mes']) : '') . (isset($_GET['ano']) ? '&ano=' . rawurlencode((string) $_GET['ano']) : '');
     ?>
       <nav class="abas-icones" aria-label="Caixa">
@@ -508,10 +525,35 @@ function caixa_tela_painel(): void
     foreach ($c['conferencias'] as $cf) {
         $ultimaConf[$cf['conta']] = $cf;
     }
+    // Clareza: os 3 últimos meses fechados (médias) e os 6 últimos para o gráfico
+    $m3 = dh_caixa_meses_fechados(3);
+    $por3 = dh_caixa_por_cod_periodo($c, $m3, $un);
+    $d3 = dh_caixa_dre($por3);
+    $m6 = dh_caixa_meses_fechados(6);
+    $d6 = array_map(fn($m) => dh_caixa_dre(dh_caixa_realizado_por_cod($c, $m, $un)), array_combine($m6, $m6));
+    $comDados = array_filter($d6, fn($d) => $d['receita'] > 0);
+    $acima = count(array_filter($comDados, fn($d) => $d['pe_inv'] !== null && $d['receita'] >= $d['pe_inv']));
+    $dfDia = $d3['df'] / 3 / 30;
+    $dias = $dfDia > 0 ? (int) floor(array_sum($saldos) / $dfDia) : null;
+    $metas = dh_caixa_metas($c);
+    $mapa = dh_caixa_plano_mapa($c);
+    $grupos = [];
+    foreach ($mapa as $cod => $p) {
+        $cod = (string) $cod;
+        if (preg_match('/^5\.\d+$/', $cod) && ($v = dh_caixa_soma_cod($por3, $cod)) > 0) {
+            $grupos[$cod] = ['nome' => $p['nome'], 'valor' => $v];
+        }
+    }
+    uasort($grupos, fn($a, $b) => $b['valor'] <=> $a['valor']);
+    $pct = fn(float $v) => $d3['receita'] > 0 ? $v / $d3['receita'] * 100 : 0.0;
+    $periodo = caixa_mes_curto($m3[0]) . ' a ' . caixa_mes_curto($m3[2]);
     ?>
       <section class="cx-saldo-total">
         <span>Saldo hoje<?= $un !== '' ? ' · ' . e(DH_CAIXA_UNIDADES[$un]) : '' ?></span>
         <strong class="<?= array_sum($saldos) < 0 ? 'neg' : '' ?>"><?= e(dh_moeda(array_sum($saldos))) ?></strong>
+        <?php if ($dias !== null): $nivel = $dias < 15 ? 'critico' : ($dias < 30 ? 'atencao' : 'ok'); ?>
+          <p class="cx-dias <?= $nivel ?>"><b><?= $nivel === 'ok' ? '✓' : '⚠' ?> Cobre uns <?= max(0, $dias) ?> dias de despesas fixas</b><small>Despesas fixas médias de <?= e($periodo) ?>: <?= e(dh_moeda($d3['df'] / 3)) ?> por mês (<?= e(dh_moeda($dfDia)) ?> por dia)</small></p>
+        <?php endif; ?>
       </section>
       <ul class="cx-contas">
         <?php foreach ($contas as $x): $cf = $ultimaConf[$x['id']] ?? null; ?>
@@ -540,6 +582,32 @@ function caixa_tela_painel(): void
         <ul class="cx-lista"><?php foreach (array_slice($lista, 0, 15) as $l) { caixa_linha($c, $l, './?acao=caixa'); } ?></ul>
         <?php if (count($lista) > 15): ?><p><a href="./?acao=caixa-diario&amp;ver=pagar">Ver todos</a></p><?php endif; ?>
       <?php else: ?><p class="dica">Nada atrasado nem vencendo nos próximos 7 dias.</p><?php endif; ?>
+
+      <?php if ($comDados): ?>
+        <h2>Clareza <small class="cx-sub"><?= e($periodo) ?></small></h2>
+        <div class="grade-metricas tres receita-metricas">
+          <div class="cartao-metrica"><span>Receita média</span><strong><?= e(dh_moeda($d3['receita'] / 3)) ?></strong><small>por mês</small></div>
+          <div class="cartao-metrica"><span>Ponto de equilíbrio</span><strong><?= $d3['pe_inv'] !== null ? e(dh_moeda($d3['pe_inv'] / 3)) : '—' ?></strong><small>receita mínima por mês para não ter prejuízo</small></div>
+          <div class="cartao-metrica"><span>Lucro médio</span><strong class="<?= $d3['lo'] < 0 ? 'neg' : 'pos' ?>"><?= e(dh_moeda($d3['lo'] / 3)) ?></strong><small><?= e(dh_num(round($pct($d3['lo']), 1))) ?>% da receita</small></div>
+        </div>
+        <div class="cx-grafico-caixa">
+          <p class="cx-legenda"><span class="s1">Receita</span> <span class="ref">Ponto de equilíbrio</span></p>
+          <?= caixa_grafico_linhas(array_map('caixa_mes_curto', $m6), [['Receita', array_map(fn($d) => $d['receita'] > 0 ? $d['receita'] : null, array_values($d6)), 's1'], ['Ponto de equilíbrio', array_map(fn($d) => $d['pe_inv'], array_values($d6)), 'ref']], 'Receita dos últimos 6 meses e ponto de equilíbrio') ?>
+          <p class="cx-frase <?= $acima >= count($comDados) - 1 ? 'ok' : 'atencao' ?>"><?= $acima ?> de <?= count($comDados) ?> meses acima do ponto de equilíbrio<?= $acima === count($comDados) ? '. ✓' : ($acima >= count($comDados) - 1 ? ': bom.' : ': atenção.') ?></p>
+        </div>
+
+        <h2>Onde vai o dinheiro <small class="cx-sub"><?= e($periodo) ?>, em % da receita</small></h2>
+        <ul class="cx-pesos">
+          <?php foreach (['4' => 'Custos variáveis', '5' => 'Despesas fixas'] as $g => $rot): $v = dh_caixa_soma_cod($por3, $g); ?>
+            <li class="forte"><span><?= e($rot) ?> <small><?= e(dh_moeda($v / 3)) ?>/mês</small></span><b><?= e(dh_num(round($pct($v), 1))) ?>%</b><?= caixa_status_meta($pct($v), isset($metas[$g]) ? (float) $metas[$g] : null) ?></li>
+          <?php endforeach; ?>
+          <li class="titulo">Dentro das despesas fixas, o que mais pesa</li>
+          <?php foreach (array_slice($grupos, 0, 3, true) as $cod => $x): ?>
+            <li><span><?= e($x['nome']) ?> <small><?= e(dh_moeda($x['valor'] / 3)) ?>/mês</small></span><b><?= e(dh_num(round($pct($x['valor']), 1))) ?>%</b><?= caixa_status_meta($pct($x['valor']), isset($metas[$cod]) ? (float) $metas[$cod] : null) ?></li>
+          <?php endforeach; ?>
+        </ul>
+        <?php if (!$metas): ?><p class="dica">Dá para definir metas (ex.: despesas fixas até 45% da receita) em <a href="./?acao=caixa-cadastros#metas">Contas e categorias → Metas</a>.</p><?php endif; ?>
+      <?php endif; ?>
 
       <h2>Resultado de <?= e(mb_strtolower(DH_MESES[(int) date('n')])) ?> até hoje</h2>
       <div class="grade-metricas tres receita-metricas">
@@ -823,13 +891,29 @@ function caixa_tela_fluxo(): void
               <?php endforeach; endif; ?>
             <?php endforeach; ?>
             <tr class="saldo"><td>Saldo no fim do mês</td><?php foreach ($meses as $m): $fim = min(date('Y-m-t', strtotime($m . '-01')), date('Y-m-d')); ?><td><?= e($fmt($saldoFim($fim))) ?></td><?php endforeach; ?><td></td></tr>
-            <tr class="indice"><td>Ponto de equilíbrio <small>(receita mínima para não ter prejuízo)</small></td><?php foreach ($meses as $m): ?><td><?= e($fmt($dre[$m]['pe'])) ?></td><?php endforeach; ?><td></td></tr>
+            <tr class="indice"><td>Ponto de equilíbrio <small>(receita mínima para não ter prejuízo)</small></td><?php foreach ($meses as $m): ?><td><?= e($fmt($dre[$m]['pe_inv'])) ?></td><?php endforeach; ?><td></td></tr>
             <tr class="indice"><td>Lucro operacional / receita</td><?php foreach ($meses as $m): ?><td><?= $dre[$m]['receita'] > 0 ? e(dh_num(round($dre[$m]['lo'] / $dre[$m]['receita'] * 100, 1))) . '%' : '' ?></td><?php endforeach; ?><td><?= $dreTot['receita'] > 0 ? e(dh_num(round($dreTot['lo'] / $dreTot['receita'] * 100, 1))) . '%' : '' ?></td></tr>
           </tbody>
         </table>
       </div>
       <script>(function () { var r = document.querySelector('.cx-fluxo-rolar'); if (r) r.scrollLeft = r.scrollWidth; })();</script>
       <p class="dica">No celular, arraste a tabela para o lado para ver os outros meses.</p>
+      <?php
+      // O mês corrente ainda não fechou: fora dos gráficos para não parecer uma queda
+      $mesesG = array_values(array_filter($meses, fn($m) => $m < date('Y-m')));
+      if (!$mesesG) { return; }
+      $meses = $mesesG;
+      $rot = array_map('caixa_mes_curto', $meses);
+      ?>
+      <p class="dica">Os gráficos mostram só meses fechados.</p>
+      <h2>Lucro operacional mês a mês</h2>
+      <div class="cx-grafico-caixa"><?= caixa_grafico_barras($rot, array_map(fn($m) => $dre[$m]['lo'], $meses), 'Lucro operacional') ?>
+        <p class="cx-legenda"><span class="s1 qd">Lucro</span> <span class="neg qd">Prejuízo</span></p></div>
+      <h2>Receitas × despesas</h2>
+      <div class="cx-grafico-caixa">
+        <p class="cx-legenda"><span class="s1">Receita</span> <span class="s2">Despesas (custos variáveis + fixas + investimentos)</span></p>
+        <?= caixa_grafico_linhas($rot, [['Receita', array_map(fn($m) => $dre[$m]['receita'], $meses), 's1'], ['Despesas', array_map(fn($m) => $dre[$m]['cv'] + $dre[$m]['df'] + $dre[$m]['inv'], $meses), 's2']], 'Receitas e despesas por mês') ?>
+      </div>
     <?php
 }
 
@@ -876,6 +960,16 @@ function caixa_tela_cadastros(): void
       </ul>
       <details class="cx-nova-conta"<?= !$c['contas'] ? ' open' : '' ?>><summary class="btn primario">＋ Nova conta</summary><?php $form(null); ?></details>
 
+      <h2 id="metas">Metas (% da receita)</h2>
+      <p class="dica">Quanto cada grupo pode gastar, em % da receita. O painel mostra se está dentro ou acima. Em branco = sem meta.</p>
+      <?php $metas = dh_caixa_metas($c); ?>
+      <form method="post" action="./?acao=caixa-metas" class="form-cerveja cx-metas"><?= $csrf ?>
+        <?php foreach ($mapa as $cod => $p): $cod = (string) $cod; if (!preg_match('/^(4|5|6|5\.\d+)$/', $cod) || empty($p['ativo'])) { continue; } ?>
+          <label class="<?= str_contains($cod, '.') ? 'sub' : '' ?>"><span><?= e($p['nome']) ?></span><span class="cx-meta-campo"><input name="meta[<?= e($cod) ?>]" inputmode="decimal" value="<?= isset($metas[$cod]) ? e(dh_num($metas[$cod])) : '' ?>" placeholder="—" aria-label="Meta de <?= e($p['nome']) ?> em %"> %</span></label>
+        <?php endforeach; ?>
+        <button class="btn primario">Salvar metas</button>
+      </form>
+
       <h2 id="plano">Categorias (plano de contas)</h2>
       <p class="dica">Toque em uma categoria para mudar o nome ou desativar. Desativada, ela não aparece mais para lançar, mas os lançamentos antigos continuam.</p>
       <?php foreach (DH_CAIXA_GRUPOS as $g => $nomeG): ?>
@@ -905,5 +999,154 @@ function caixa_tela_cadastros(): void
           </form>
         </details>
       <?php endforeach; ?>
+    <?php
+}
+
+// ---- Gráficos (SVG simples, sem biblioteca; passar o dedo/mouse mostra os valores) ----
+
+function caixa_moeda_curta(float $v, bool $simbolo = true): string
+{
+    $a = abs($v);
+    $s = $a >= 1000 ? number_format($a / 1000, $a >= 100000 ? 0 : 1, ',', '.') . ' mil' : number_format($a, 0, ',', '.');
+    return ($v < 0 ? '−' : '') . ($simbolo ? 'R$ ' : '') . $s;
+}
+
+function caixa_mes_curto(string $m): string
+{
+    return mb_substr(DH_MESES[(int) substr($m, 5, 2)], 0, 3) . (substr($m, 0, 4) !== date('Y') ? '/' . substr($m, 2, 2) : '');
+}
+
+// Linhas: $series = [['nome', valores[], 'classe' (s1, s2, ref)], ...] na mesma escala (um eixo só)
+function caixa_grafico_linhas(array $rotulos, array $series, string $rotuloAria): string
+{
+    $W = 640; $H = 230; $esq = 96; $dir = 30; $topo = 12; $base = 36;
+    $todos = array_merge([0.0], ...array_map(fn($s) => array_map('floatval', array_filter($s[1], fn($v) => $v !== null)), $series));
+    $min = min($todos); $max = max($todos);
+    if ($max - $min < 1) { $max = $min + 1; }
+    $max += ($max - $min) * .08;
+    if ($min < 0) { $min -= ($max - $min) * .05; }
+    $n = count($rotulos);
+    $x = fn(int $i) => $esq + ($n > 1 ? $i * ($W - $esq - $dir) / ($n - 1) : ($W - $esq - $dir) / 2);
+    $y = fn(float $v) => $topo + ($max - $v) * ($H - $topo - $base) / ($max - $min);
+    $o = '<svg class="cx-grafico" viewBox="0 0 ' . $W . ' ' . $H . '" role="img" aria-label="' . e($rotuloAria) . '">';
+    // Grade discreta: 0 e mais 3 linhas
+    foreach (array_unique([0.0, $max * .33, $max * .66, $min < 0 ? $min * .9 : 0.0]) as $g) {
+        if ($g > $max || $g < $min) { continue; }
+        $o .= '<line class="grade' . ($g == 0 ? ' zero' : '') . '" x1="' . $esq . '" x2="' . ($W - $dir) . '" y1="' . round($y($g), 1) . '" y2="' . round($y($g), 1) . '"/>';
+        $o .= '<text class="eixo" x="' . ($esq - 6) . '" y="' . round($y($g) + 4, 1) . '" text-anchor="end">' . e(caixa_moeda_curta($g, false)) . '</text>';
+    }
+    $pulo = (int) ceil($n / 7); // no máximo ~7 rótulos para não encavalar
+    foreach ($rotulos as $i => $r) {
+        if ($i % $pulo !== 0) { continue; }
+        $o .= '<text class="eixo" x="' . round($x($i), 1) . '" y="' . ($H - 12) . '" text-anchor="middle">' . e($r) . '</text>';
+    }
+    foreach ($series as [$nome, $vals, $cls]) {
+        $pts = [];
+        foreach ($vals as $i => $v) {
+            if ($v !== null) { $pts[] = round($x($i), 1) . ',' . round($y((float) $v), 1); }
+        }
+        $o .= '<polyline class="linha ' . $cls . '" points="' . implode(' ', $pts) . '"/>';
+        if ($cls !== 'ref') {
+            foreach ($vals as $i => $v) {
+                if ($v !== null) { $o .= '<circle class="ponto ' . $cls . '" cx="' . round($x($i), 1) . '" cy="' . round($y((float) $v), 1) . '" r="4"/>'; }
+            }
+        }
+    }
+    // Faixas invisíveis por mês: o valor aparece ao tocar/passar o mouse
+    $passo = $n > 1 ? ($W - $esq - $dir) / ($n - 1) : $W - $esq - $dir;
+    foreach ($rotulos as $i => $r) {
+        $txt = $r . "\n" . implode("\n", array_map(fn($s) => $s[0] . ': ' . ($s[1][$i] === null ? '—' : dh_moeda($s[1][$i])), $series));
+        $o .= '<rect class="alvo" x="' . round($x($i) - $passo / 2, 1) . '" y="0" width="' . round($passo, 1) . '" height="' . ($H - $base) . '"><title>' . e($txt) . '</title></rect>';
+    }
+    return $o . '</svg>';
+}
+
+// Barras para cima (positivo) e para baixo (negativo), com o zero marcado
+function caixa_grafico_barras(array $rotulos, array $vals, string $nome): string
+{
+    $W = 640; $H = 230; $esq = 96; $dir = 10; $topo = 14; $base = 36;
+    $max = max(array_merge([0.0], $vals)); $min = min(array_merge([0.0], $vals));
+    if ($max - $min < 1) { $max = 1; }
+    $max += ($max - $min) * .08; $min -= $min < 0 ? ($max - $min) * .05 : 0;
+    $n = max(1, count($rotulos));
+    $passo = ($W - $esq - $dir) / $n;
+    $y = fn(float $v) => $topo + ($max - $v) * ($H - $topo - $base) / ($max - $min);
+    $o = '<svg class="cx-grafico" viewBox="0 0 ' . $W . ' ' . $H . '" role="img" aria-label="' . e($nome) . '">';
+    foreach (array_unique([$max * .9, $max * .45, 0.0, $min * .9]) as $g) {
+        if ($min == 0 && $g < 0) { continue; }
+        $o .= '<line class="grade' . ($g == 0 ? ' zero' : '') . '" x1="' . $esq . '" x2="' . ($W - $dir) . '" y1="' . round($y($g), 1) . '" y2="' . round($y($g), 1) . '"/>';
+        $o .= '<text class="eixo" x="' . ($esq - 6) . '" y="' . round($y($g) + 4, 1) . '" text-anchor="end">' . e(caixa_moeda_curta($g, false)) . '</text>';
+    }
+    foreach ($rotulos as $i => $r) {
+        $v = (float) $vals[$i];
+        $cx = $esq + $passo * $i;
+        $y0 = $y(0); $y1 = $y($v);
+        $h = max(1, abs($y1 - $y0));
+        $o .= '<rect class="col ' . ($v < 0 ? 'neg' : 's1') . '" x="' . round($cx + $passo * .2, 1) . '" y="' . round(min($y0, $y1), 1) . '" width="' . round($passo * .6, 1) . '" height="' . round($h, 1) . '" rx="3"/>';
+        $o .= '<text class="eixo" x="' . round($cx + $passo / 2, 1) . '" y="' . ($H - 12) . '" text-anchor="middle">' . e($r) . '</text>';
+        $o .= '<rect class="alvo" x="' . round($cx, 1) . '" y="0" width="' . round($passo, 1) . '" height="' . ($H - $base) . '"><title>' . e($r . "\n" . $nome . ': ' . dh_moeda($v)) . '</title></rect>';
+    }
+    return $o . '</svg>';
+}
+
+// Uma faixa de status sempre com texto (nunca só a cor)
+function caixa_status_meta(float $pct, ?float $meta): string
+{
+    if ($meta === null) {
+        return '';
+    }
+    $ok = $pct <= $meta + 0.05;
+    return '<em class="cx-meta ' . ($ok ? 'ok' : 'acima') . '">' . ($ok ? '✓ dentro da meta' : '✗ acima da meta') . ' (' . e(dh_num(round($meta, 1))) . '%)</em>';
+}
+
+// ---- 🔮 Previsão de caixa (mês a mês) ----
+function caixa_tela_previsao(): void
+{
+    $c = dh_caixa();
+    $un = caixa_unidade();
+    $base = ($_GET['base'] ?? '') === 'ano' ? 'ano' : 'media';
+    $n = in_array((int) ($_GET['meses'] ?? 0), [6, 12, 18], true) ? (int) $_GET['meses'] : 12;
+    caixa_topo('caixa-previsao', '🔮 Previsão de caixa');
+    if (caixa_sem_contas($c)) {
+        return;
+    }
+    $prev = dh_caixa_previsao($c, $un, $n, $base);
+    $pior = array_reduce($prev, fn($a, $b) => $a === null || $b['fim'] < $a['fim'] ? $b : $a);
+    $temAno = (bool) array_filter($prev, fn($p) => $p['fonte'] === 'ano passado');
+    $temNaoOp = (bool) array_filter($prev, fn($p) => abs($p['nao_op']) > 0.005);
+    $qs = fn(array $m) => './?' . http_build_query(array_merge(['acao' => 'caixa-previsao', 'base' => $base, 'meses' => $n], $m));
+    ?>
+      <p class="chips-comparar">
+        <a href="<?= e($qs(['base' => 'media'])) ?>" class="<?= $base === 'media' ? 'ativo' : '' ?>">Pela média dos últimos 3 meses</a>
+        <a href="<?= e($qs(['base' => 'ano'])) ?>" class="<?= $base === 'ano' ? 'ativo' : '' ?>">Pelo mesmo mês do ano passado</a>
+      </p>
+      <p class="chips-comparar">
+        <?php foreach ([6, 12, 18] as $x): ?><a href="<?= e($qs(['meses' => $x])) ?>" class="<?= $n === $x ? 'ativo' : '' ?>"><?= $x ?> meses</a><?php endforeach; ?>
+      </p>
+      <?php if ($base === 'ano' && !$temAno): ?><p class="aviso">Ainda não há lançamentos do ano passado para esses meses (importe 2025 do Yampa). Por enquanto a previsão usa a média.</p><?php endif; ?>
+      <?php if ($pior): ?>
+        <p class="cx-frase <?= $pior['fim'] < 0 ? 'critico' : ($pior['fim'] < 30000 ? 'atencao' : 'ok') ?>">Mês mais apertado: <b><?= e(DH_MESES[(int) substr($pior['mes'], 5, 2)] . '/' . substr($pior['mes'], 2, 2)) ?></b>, terminando com <b><?= e(dh_moeda($pior['fim'])) ?></b><?= $pior['fim'] < 0 ? ' (faltaria dinheiro).' : '.' ?></p>
+      <?php endif; ?>
+      <div class="cx-grafico-caixa">
+        <?= caixa_grafico_linhas(array_map(fn($p) => caixa_mes_curto($p['mes']), $prev), [['Saldo previsto no fim do mês', array_map(fn($p) => $p['fim'], $prev), 's1']], 'Saldo previsto no fim de cada mês') ?>
+      </div>
+      <div class="cx-fluxo-rolar">
+        <table class="cx-fluxo">
+          <thead><tr><th>Mês</th><th>Entradas</th><th>Saídas</th><th>Empréstimos e outros</th><th>Saldo no fim</th></tr></thead>
+          <tbody>
+            <?php foreach ($prev as $i => $p): ?>
+              <tr class="<?= $p['fim'] < 0 ? 'neg-linha' : '' ?>"><td><?= e(DH_MESES[(int) substr($p['mes'], 5, 2)] . '/' . substr($p['mes'], 2, 2)) ?><?= $i === 0 ? ' <small>(o que falta do mês)</small>' : '' ?><?= $p['fonte'] === 'ano passado' ? ' <small>· ano passado</small>' : '' ?></td>
+                <td><?= e(number_format($p['entradas'], 2, ',', '.')) ?></td><td><?= e(number_format(-$p['saidas'], 2, ',', '.')) ?></td>
+                <td class="<?= $p['nao_op'] < 0 ? 'neg' : '' ?>"><?= abs($p['nao_op']) > 0.005 ? e(number_format($p['nao_op'], 2, ',', '.')) : '' ?></td>
+                <td class="<?= $p['fim'] < 0 ? 'neg' : '' ?>"><b><?= e(number_format($p['fim'], 2, ',', '.')) ?></b></td></tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+      <div class="dica">
+        <p><b>Como é calculada:</b> começa no saldo de hoje. Entradas e saídas da operação (vendas, fornecedores, pessoal, contas fixas) usam <?= $base === 'ano' ? 'o mesmo mês do ano passado (ou a média, se não houver)' : 'a média dos últimos 3 meses fechados' ?>. “Empréstimos e outros” é o que está lançado a pagar ou a receber fora da operação (categoria 7), mês a mês.</p>
+        <?php if (!$temNaoOp): ?><p><b>As parcelas dos empréstimos ainda não estão lançadas</b>, então a previsão não as inclui. Lance cada empréstimo como <a href="./?acao=caixa-lancamento&amp;tipo=saida">Saída</a> → “Pagamento de empréstimos” → “Todo mês” com o número de parcelas que faltam.</p><?php endif; ?>
+        <p>É uma estimativa: serve para ver a tendência e o mês de risco, não o valor exato.</p>
+      </div>
     <?php
 }

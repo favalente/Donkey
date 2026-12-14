@@ -436,3 +436,100 @@ function dh_caixa_importar(array &$c, string $nomeArq, string $txt, string $unid
     }
     throw new RuntimeException('Não reconheci o arquivo "' . $nomeArq . '". Envie os arquivos exportados do Yampa (contas, plano de contas, centros de custo).');
 }
+
+// ---- Indicadores do painel (clareza, metas, previsão) ----
+
+// Os últimos $n meses fechados (sem o mês corrente), do mais antigo ao mais novo
+function dh_caixa_meses_fechados(int $n, ?string $hoje = null): array
+{
+    $base = strtotime(substr($hoje ?? date('Y-m-d'), 0, 7) . '-01');
+    $r = [];
+    for ($i = $n; $i >= 1; $i--) {
+        $r[] = date('Y-m', strtotime('-' . $i . ' month', $base));
+    }
+    return $r;
+}
+
+// Soma por conta do plano de vários meses
+function dh_caixa_por_cod_periodo(array $c, array $meses, string $un = ''): array
+{
+    $tot = [];
+    foreach ($meses as $m) {
+        foreach (dh_caixa_realizado_por_cod($c, $m, $un) as $k => $v) {
+            $tot[$k] = ($tot[$k] ?? 0) + $v;
+        }
+    }
+    return $tot;
+}
+
+// Total de um grupo/conta do plano (o código e as filhas)
+function dh_caixa_soma_cod(array $porCod, string $cod): float
+{
+    $s = 0.0;
+    foreach ($porCod as $k => $v) {
+        $k = (string) $k;
+        if ($k === $cod || str_starts_with($k, $cod . '.')) {
+            $s += $v;
+        }
+    }
+    return $s;
+}
+
+// Metas em % da receita, escolhidas pelos sócios (ex.: despesas fixas até 45%)
+function dh_caixa_metas(array $c): array
+{
+    return is_array($c['metas'] ?? null) ? $c['metas'] : [];
+}
+
+// Previsão de caixa mês a mês: saldo de hoje + entradas e saídas da operação (média dos últimos 3 meses
+// fechados, ou o mesmo mês do ano passado) + o que está lançado a pagar/receber fora da operação (empréstimos etc.)
+function dh_caixa_previsao(array $c, string $un, int $meses, string $base): array
+{
+    $hoje = date('Y-m-d');
+    $ids = array_column($un === '' ? $c['contas'] : array_filter($c['contas'], fn($x) => $x['unidade'] === $un), 'id');
+    $saldo = 0.0;
+    foreach ($c['contas'] as $x) {
+        if (in_array($x['id'], $ids, true)) {
+            $saldo += dh_caixa_saldo($c, $x, $hoje);
+        }
+    }
+    $ult = dh_caixa_dre(dh_caixa_por_cod_periodo($c, dh_caixa_meses_fechados(3), $un));
+    $mediaEnt = $ult['receita'] / 3;
+    $mediaSai = ($ult['cv'] + $ult['df'] + $ult['inv']) / 3;
+    // Fora da operação: o que está lançado e ainda não foi pago/recebido (atrasados entram no mês atual)
+    $naoOp = [];
+    foreach (dh_caixa_ativos($c) as $l) {
+        if (!empty($l['pago']) || !str_starts_with((string) $l['cod'], '7') || !in_array($l['conta'], $ids, true)) {
+            continue;
+        }
+        $m = max(substr($l['data'], 0, 7), date('Y-m'));
+        $naoOp[$m] = ($naoOp[$m] ?? 0) + ($l['tipo'] === 'entrada' ? 1 : -1) * (float) $l['valor'];
+    }
+    $r = [];
+    $diasMes = (int) date('t');
+    $resto = ($diasMes - (int) date('j')) / $diasMes;
+    for ($i = 0; $i < $meses; $i++) {
+        $m = date('Y-m', strtotime(date('Y-m') . '-01 +' . $i . ' month'));
+        $ent = $mediaEnt;
+        $sai = $mediaSai;
+        $fonte = 'média';
+        if ($base === 'ano') {
+            $passado = dh_caixa_dre(dh_caixa_realizado_por_cod($c, date('Y-m', strtotime($m . '-01 -1 year')), $un));
+            if ($passado['receita'] > 0) {
+                $ent = $passado['receita'];
+                $sai = $passado['cv'] + $passado['df'] + $passado['inv'];
+                $fonte = 'ano passado';
+            }
+        }
+        // No mês atual, só o que falta acontecer (proporcional aos dias que faltam)
+        if ($i === 0) {
+            $ent *= $resto;
+            $sai *= $resto;
+        }
+        $no = $naoOp[$m] ?? 0.0;
+        $ini = $saldo;
+        $saldo += $ent - $sai + $no;
+        $r[] = ['mes' => $m, 'inicio' => $ini, 'entradas' => $ent, 'saidas' => $sai, 'nao_op' => $no, 'fim' => $saldo, 'fonte' => $fonte];
+    }
+    return $r;
+}
