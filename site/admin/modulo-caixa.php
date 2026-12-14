@@ -381,6 +381,19 @@ function caixa_acao(string $acao): bool
             });
             ir('./?acao=caixa-cadastros', 'Importado. ' . implode(' · ', $feito) . '.');
 
+        case 'caixa-integra-freelas':
+            exigir_post();
+            exigir('caixa');
+            $telaErro = 'caixa-cadastros';
+            $cfg = ['conta' => (string) ($_POST['conta'] ?? ''), 'cod' => (string) ($_POST['cod'] ?? ''), 'centro' => mb_substr(trim((string) ($_POST['centro'] ?? '')), 0, 60), 'conta_caixa' => (string) ($_POST['conta_caixa'] ?? '')];
+            dh_caixa_alterar(function (array &$c) use ($cfg) {
+                if ($cfg['centro'] !== '' && !in_array($cfg['centro'], dh_caixa_centros($c), true)) {
+                    $cfg['centro'] = '';
+                }
+                $c['integra_freelas'] = $cfg;
+            });
+            ir('./?acao=caixa-cadastros#freelas', 'Pagamento de freelancers: configuração salva.');
+
         case 'caixa-metas':
             // Metas em % da receita (em branco = sem meta)
             exigir_post();
@@ -1182,6 +1195,21 @@ function caixa_tela_cadastros(): void
         <?php endforeach; ?>
       </ul>
       <details class="cx-nova-conta"<?= !$c['contas'] ? ' open' : '' ?>><summary class="btn primario">＋ Nova conta</summary><?php $form(null); ?></details>
+
+      <h2 id="freelas">🔗 Pagamento de freelancers</h2>
+      <?php $cf = dh_caixa_cfg_freelas($c); $ativas = dh_caixa_contas_ativas($c); ?>
+      <p class="dica">Quando alguém marca um freelancer como pago em <a href="./?acao=freelancers">Financeiro → Freelancers</a>, o pagamento já entra aqui como saída paga, com o nome da pessoa e a semana. No botão de pagar dá para trocar a conta. Desfazer o pagamento manda o lançamento para Apagados.</p>
+      <form method="post" action="./?acao=caixa-integra-freelas" class="form-cerveja cx-conta-form"><?= $csrf ?>
+        <label>Sai de qual conta? <small>(a de costume)</small>
+          <select name="conta"><option value="">— não lançar no Caixa —</option><?php foreach ($ativas as $x): ?><option value="<?= e($x['id']) ?>" <?= $cf['conta'] === $x['id'] ? 'selected' : '' ?>><?= e($x['nome']) ?></option><?php endforeach; ?></select></label>
+        <label>Categoria
+          <select name="cod"><?php foreach (dh_caixa_folhas($c, 'saida') as $cod => $f): ?><option value="<?= e((string) $cod) ?>" <?= $cf['cod'] === (string) $cod ? 'selected' : '' ?>><?= e($f['nome']) ?></option><?php endforeach; ?></select></label>
+        <label>Setor (centro de custo)
+          <select name="centro"><option value="">—</option><?php foreach (dh_caixa_centros($c) as $x): ?><option <?= $cf['centro'] === $x ? 'selected' : '' ?>><?= e($x) ?></option><?php endforeach; ?></select></label>
+        <label>O que foi pago no dia pelo caixa (sangria) sai de qual conta? <small>(opcional; em branco, não entra no Caixa)</small>
+          <select name="conta_caixa"><option value="">— não lançar —</option><?php foreach ($ativas as $x): ?><option value="<?= e($x['id']) ?>" <?= $cf['conta_caixa'] === $x['id'] ? 'selected' : '' ?>><?= e($x['nome']) ?></option><?php endforeach; ?></select></label>
+        <button class="btn primario">Salvar</button>
+      </form>
 
       <h2 id="metas">Metas (% da receita)</h2>
       <p class="dica">Quanto cada grupo pode gastar, em % da receita. O painel mostra se está dentro ou acima. Em branco = sem meta.</p>

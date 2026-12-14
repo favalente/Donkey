@@ -634,3 +634,69 @@ function dh_caixa_saldo_pelo_historico(array &$c): string
     unset($x);
     return 'Saldos de ' . $n . ' contas calculados pelo histórico completo';
 }
+
+// ---- Pagamento de freelancers (Financeiro → Freelancers) vira lançamento no caixa ----
+
+// Configuração: de qual conta sai, categoria e setor (e a conta do caixa para o que foi pago no dia)
+function dh_caixa_cfg_freelas(array $c): array
+{
+    $cfg = (array) ($c['integra_freelas'] ?? []);
+    $folhas = dh_caixa_folhas($c, 'saida', false);
+    $centros = dh_caixa_centros($c);
+    $salao = array_values(array_filter($centros, fn($x) => mb_strtolower($x) === 'salão' || mb_strtolower($x) === 'salao'))[0] ?? '';
+    return [
+        'conta' => dh_caixa_conta($c, (string) ($cfg['conta'] ?? '')) ? (string) $cfg['conta'] : '',
+        'cod' => isset($folhas[$cfg['cod'] ?? '']) ? (string) $cfg['cod'] : (isset($folhas['5.3.9']) ? '5.3.9' : ''),
+        'centro' => array_key_exists('centro', $cfg) ? (string) $cfg['centro'] : $salao,
+        'conta_caixa' => dh_caixa_conta($c, (string) ($cfg['conta_caixa'] ?? '')) ? (string) $cfg['conta_caixa'] : '',
+    ];
+}
+
+// Cria os lançamentos (já pagos) do pagamento da semana de um freelancer; devolve os ids
+function dh_caixa_lancar_freela(array &$c, array $linha, string $semana, string $conta, string $quem): array
+{
+    $cfg = dh_caixa_cfg_freelas($c);
+    if (!dh_caixa_conta($c, $conta) || $cfg['cod'] === '') {
+        return [];
+    }
+    $nome = (string) ($linha['pessoa']['nome'] ?? 'Freelancer');
+    $periodo = date('d/m', strtotime($semana)) . ' a ' . date('d/m', strtotime($semana . ' +6 days'));
+    $base = ['tipo' => 'saida', 'cod' => $cfg['cod'], 'pessoa' => mb_substr($nome, 0, 80), 'centro' => $cfg['centro'], 'pago' => true,
+        'serie' => '', 'parcela' => 0, 'parcelas' => 0, 'transf' => '', 'origem' => 'freelas', 'criado_por' => $quem, 'criado_em' => date('Y-m-d H:i:s')];
+    $ids = [];
+    $total = round((float) $linha['total'], 2);
+    if ($total > 0.004) {
+        $id = dh_id_novo('l');
+        $c['lancamentos'][] = $base + ['id' => $id, 'conta' => $conta, 'historico' => mb_substr('FREELA ' . $nome . ' · semana ' . $periodo, 0, 160),
+            'valor' => $total, 'data' => date('Y-m-d'), 'data_pago' => date('Y-m-d'), 'valor_pago' => $total];
+        $ids[] = $id;
+    }
+    // O que foi pago no dia pelo caixa (sangria), na data do dia, saindo da conta do caixa
+    if ($cfg['conta_caixa'] !== '') {
+        foreach ($linha['itens'] ?? [] as $it) {
+            $v = round((float) ($it['pago_caixa'] ?? 0), 2);
+            if ($v > 0.004) {
+                $id = dh_id_novo('l');
+                $c['lancamentos'][] = $base + ['id' => $id, 'conta' => $cfg['conta_caixa'], 'historico' => mb_substr('FREELA ' . $nome . ' · pago no caixa ' . date('d/m', strtotime($it['dia'])), 0, 160),
+                    'valor' => $v, 'data' => $it['dia'], 'data_pago' => $it['dia'], 'valor_pago' => $v];
+                $ids[] = $id;
+            }
+        }
+    }
+    return $ids;
+}
+
+// Desfazer o pagamento: os lançamentos criados vão para Apagados
+function dh_caixa_desfazer_freela(array &$c, array $ids, string $quem): int
+{
+    $n = 0;
+    foreach ($c['lancamentos'] as &$l) {
+        if (in_array($l['id'], $ids, true) && empty($l['excluido_em'])) {
+            $l['excluido_em'] = date('Y-m-d H:i:s');
+            $l['excluido_por'] = $quem . ' (desfez o pagamento do freelancer)';
+            $n++;
+        }
+    }
+    unset($l);
+    return $n;
+}

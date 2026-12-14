@@ -1260,3 +1260,7 @@ h3 small { font-weight: 400; color: var(--muted); }
 @media (max-width: 480px) { .grade-metricas.tres.receita-metricas .cartao-metrica strong { font-size: .95rem; } }
 .cx-filtros-mais input, .cx-filtros-mais select { width: 100%; min-width: 0; box-sizing: border-box; }
 .cx-dupla label, .cx-filtros-mais label { min-width: 0; }
+.card-botoes .freela-pagar { display: grid; gap: 8px; flex: 1 1 100%; }
+.freela-pagar label { display: grid; gap: 4px; font-weight: 600; font-size: .92rem; }
+.freela-pagar select { min-height: 44px; }
+.card-botoes .freela-pagar .btn { min-height: 48px; font-size: 1.05rem; }

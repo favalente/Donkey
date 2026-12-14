@@ -465,17 +465,26 @@ function escala_acao(string $acao): bool
             $id = (string) ($_POST['pessoa'] ?? '');
             $e = dh_escala();
             if (!empty($_POST['desfazer'])) {
+                // Os lançamentos que o pagamento criou no Caixa vão para Apagados
+                $ids = (array) ($e['pagamentos'][$semana][$id]['caixa_ids'] ?? []);
+                $n = $ids ? dh_caixa_alterar(fn(array &$c) => dh_caixa_desfazer_freela($c, $ids, $usuario['nome'])) : 0;
                 unset($e['pagamentos'][$semana][$id]);
                 dh_escala_salvar($e);
-                ir('./?acao=freelancers&semana=' . $semana, 'Pagamento desfeito.');
+                ir('./?acao=freelancers&semana=' . $semana, 'Pagamento desfeito.' . ($n ? ' O lançamento no Caixa foi para Apagados.' : ''));
             }
             $linha = dh_escala_a_receber($e, $semana)[$id] ?? null;
             if (!$linha) {
                 throw new RuntimeException('Esse freelancer não tem dias nesta semana.');
             }
-            $e['pagamentos'][$semana][$id] = ['valor' => round($linha['total'], 2), 'pago_em' => date('Y-m-d H:i:s'), 'por' => $usuario['nome'], 'itens' => $linha['itens']];
+            if (!empty($e['pagamentos'][$semana][$id])) {
+                ir('./?acao=freelancers&semana=' . $semana, $linha['pessoa']['nome'] . ' já estava marcado como pago.');
+            }
+            // Lança no Caixa (fluxo de caixa), saindo da conta escolhida
+            $conta = (string) ($_POST['conta'] ?? '');
+            $ids = $conta !== '' ? dh_caixa_alterar(fn(array &$c) => dh_caixa_lancar_freela($c, $linha, $semana, $conta, $usuario['nome'])) : [];
+            $e['pagamentos'][$semana][$id] = ['valor' => round($linha['total'], 2), 'pago_em' => date('Y-m-d H:i:s'), 'por' => $usuario['nome'], 'itens' => $linha['itens'], 'caixa_ids' => $ids];
             dh_escala_salvar($e);
-            ir('./?acao=freelancers&semana=' . $semana, $linha['pessoa']['nome'] . ': ' . dh_moeda($linha['total']) . ' marcado como pago.');
+            ir('./?acao=freelancers&semana=' . $semana, $linha['pessoa']['nome'] . ': ' . dh_moeda($linha['total']) . ' marcado como pago' . ($ids ? ' e lançado no Caixa' : '') . '.');
     }
     return false;
 }
@@ -888,6 +897,10 @@ function escala_tela_freelancers(): void
     $segunda = escala_semana_param();
     $linhas = dh_escala_a_receber($e, $segunda);
     $pagos = $e['pagamentos'][$segunda] ?? [];
+    // Integração com o Caixa: conta padrão já vem escolhida no botão de pagar
+    $cx = dh_caixa();
+    $cfgCx = dh_caixa_cfg_freelas($cx);
+    $contasCx = dh_caixa_contas_ativas($cx);
     $total = array_sum(array_column($linhas, 'total'));
     $semDiaria = array_filter($e['funcoes'], fn($f) => empty($f['de']) && ($f['diaria_semana'] ?? '') === '' && ($f['diaria_fds'] ?? '') === '' && ($f['diaria_dom'] ?? '') === '');
     $paga = date('d/m', strtotime($segunda . ' +7 days'));
@@ -932,7 +945,9 @@ function escala_tela_freelancers(): void
               <?php if ($pg && abs($pg['valor'] - $l['total']) > 0.005): ?><p class="aviso">A escala mudou depois do pagamento: foi pago <?= e(dh_moeda($pg['valor'])) ?>, agora soma <?= e(dh_moeda($l['total'])) ?>.</p><?php endif; ?>
               <div class="card-botoes">
                 <?php if (!$pg): ?>
-                  <form method="post" action="./?acao=freelancer-pagar" onsubmit="return confirm('Marcar <?= e(addslashes($p['nome'])) ?> como pago (<?= e(dh_moeda($l['total'])) ?>)?');"><?= $csrf ?><input type="hidden" name="semana" value="<?= $segunda ?>"><input type="hidden" name="pessoa" value="<?= e($id) ?>"><button class="btn primario">✅ Marcar como pago</button></form>
+                  <form method="post" action="./?acao=freelancer-pagar" class="freela-pagar" onsubmit="return confirm('Marcar <?= e(addslashes($p['nome'])) ?> como pago (<?= e(dh_moeda($l['total'])) ?>)?');"><?= $csrf ?><input type="hidden" name="semana" value="<?= $segunda ?>"><input type="hidden" name="pessoa" value="<?= e($id) ?>">
+                    <?php if ($contasCx): ?><label>Sai da conta <select name="conta"><option value="">Não lançar no Caixa</option><?php foreach ($contasCx as $x): ?><option value="<?= e($x['id']) ?>" <?= $cfgCx['conta'] === $x['id'] ? 'selected' : '' ?>><?= e($x['nome']) ?></option><?php endforeach; ?></select></label><?php endif; ?>
+                    <button class="btn primario">✅ Marcar como pago</button></form>
                 <?php else: ?>
                   <form method="post" action="./?acao=freelancer-pagar" onsubmit="return confirm('Desfazer o pagamento de <?= e(addslashes($p['nome'])) ?>?');"><?= $csrf ?><input type="hidden" name="semana" value="<?= $segunda ?>"><input type="hidden" name="pessoa" value="<?= e($id) ?>"><input type="hidden" name="desfazer" value="1"><button class="btn secundario">↩ Desfazer pagamento</button></form>
                 <?php endif; ?>
@@ -942,6 +957,7 @@ function escala_tela_freelancers(): void
           </li>
         <?php endforeach; ?>
       </ul>
+      <?php if ($contasCx && $cfgCx['conta'] === ''): ?><p class="aviso">💵 Para o pagamento já entrar no fluxo de caixa, escolha a conta padrão em <a href="./?acao=caixa-cadastros#freelas">Caixa → Contas e categorias → Pagamento de freelancers</a>.</p><?php endif; ?>
       <p class="dica">Os valores saem da <a href="./?acao=escala&amp;semana=<?= $segunda ?>">escala da semana</a>: diária da função (ou a própria da pessoa) por dia, sem as faltas, mais os ajustes, menos o que já foi pago no dia pelo caixa (sangria). Consumo na casa: use o botão 🍺 Descontar consumo de cada freelancer. Falta, atraso e hora extra: ajuste na escala.</p>
     <?php
 }
