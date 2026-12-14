@@ -415,12 +415,20 @@ function dh_caixa_importar(array &$c, string $nomeArq, string $txt, string $unid
             }
             $pago = $dRe !== '' && $realizado !== null;
             [$pn, $pt] = preg_match('/^(\d+) de (\d+)$/', $v($l, 'parcela'), $m) && (int) $m[2] > 1 ? [(int) $m[1], (int) $m[2]] : [0, 0];
+            if (!$pt && (int) $v($l, 'parcela_total') > 1) {
+                [$pn, $pt] = [(int) $v($l, 'parcela_numero'), (int) $v($l, 'parcela_total')];
+            }
+            // Série (repetição ou parcelamento): o id_grupo do Yampa NÃO separa as séries (é o mesmo para
+            // centenas de lançamentos diferentes), então a série é: tipo + descrição + conta + categoria + total
+            $tl = $v($l, 'tipo_lancamento');
+            $serie = $pt && !$ehTransf && $tl !== '' && $tl !== 'single'
+                ? 'y' . substr(md5(implode('|', [$tl, $v($l, 'id_grupo'), mb_strtolower($v($l, 'historico')), mb_strtolower($nomeConta), $cod, $pt])), 0, 12) : '';
             $alt = $data($v($l, 'data_ultima_alteracao'));
             $centro = $v($l, 'centro_custo');
             $novo = ['id' => dh_id_novo('l') . $novos, 'yampa' => $id, 'tipo' => $entrada ? 'entrada' : 'saida', 'conta' => $contas[mb_strtolower($nomeConta)],
                 'cod' => $ehTransf ? DH_CAIXA_TRANSF : $cod, 'historico' => mb_substr($v($l, 'historico'), 0, 160), 'pessoa' => mb_substr($v($l, 'pessoa'), 0, 80),
                 'centro' => $centro, 'valor' => round($previsto, 2), 'data' => $dAg ?: $dRe, 'pago' => $pago, 'data_pago' => $pago ? $dRe : '', 'valor_pago' => $pago ? round($realizado, 2) : 0,
-                'serie' => '', 'parcela' => $pn, 'parcelas' => $pt, 'transf' => '', 'criado_por' => 'Yampa (importado)', 'criado_em' => ($alt ?: date('Y-m-d')) . ' 00:00:00'];
+                'serie' => $serie, 'parcela' => $pn, 'parcelas' => $pt, 'transf' => '', 'criado_por' => 'Yampa (importado)', 'criado_em' => ($alt ?: date('Y-m-d')) . ' 00:00:00'];
             // Já importado antes: atualiza com o que mudou no Yampa (pago, valor, data...),
             // a não ser que tenha sido apagado ou editado aqui no site
             if (isset($ja[$id])) {
@@ -430,7 +438,7 @@ function dh_caixa_importar(array &$c, string $nomeArq, string $txt, string $unid
                     $pulados++;
                     continue;
                 }
-                $campos = ['tipo', 'conta', 'cod', 'historico', 'pessoa', 'centro', 'valor', 'data', 'pago', 'data_pago', 'valor_pago', 'parcela', 'parcelas'];
+                $campos = ['tipo', 'conta', 'cod', 'historico', 'pessoa', 'centro', 'valor', 'data', 'pago', 'data_pago', 'valor_pago', 'parcela', 'parcelas', 'serie'];
                 $mud = array_intersect_key($novo, array_flip($campos));
                 if (array_intersect_key($velho, $mud) != $mud) {
                     $c['lancamentos'][$i] = array_merge($velho, $mud);
