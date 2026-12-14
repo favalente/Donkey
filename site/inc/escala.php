@@ -326,7 +326,7 @@ function dh_escala_a_receber(array $e, string $segunda): array
 {
     $r = [];
     foreach (dh_semana_dias($segunda) as $dia) {
-        foreach ($e['dias'][$dia]['posicoes'] ?? [] as $pos) {
+        foreach ($e['dias'][$dia]['posicoes'] ?? [] as $k => $pos) {
             $p = dh_escala_pessoa($e, $pos['pessoa'] ?? '');
             if (!$p || ($p['tipo'] ?? 'freelancer') !== 'freelancer') {
                 continue;
@@ -338,7 +338,7 @@ function dh_escala_a_receber(array $e, string $segunda): array
             $caixa = (float) ($pos['pago_caixa'] ?? 0);
             $r[$p['id']] ??= ['pessoa' => $p, 'itens' => [], 'total' => 0.0, 'caixa' => 0.0];
             $semDiaria = !$falta && dh_escala_diaria($e, $pos, $dia) <= 0;
-            $r[$p['id']]['itens'][] = ['sem_diaria' => $semDiaria, 'dia' => $dia, 'funcao' => dh_escala_funcao_rotulo($e, $pos['funcao']), 'entrada' => $pos['entrada'], 'saida' => $pos['saida'],
+            $r[$p['id']]['itens'][] = ['sem_diaria' => $semDiaria, 'k' => $k, 'dia' => $dia, 'funcao' => dh_escala_funcao_rotulo($e, $pos['funcao']), 'entrada' => $pos['entrada'], 'saida' => $pos['saida'],
                 'diaria' => $diaria, 'falta' => $falta, 'ajuste' => $ajuste, 'motivo' => $pos['motivo'] ?? '', 'pago_caixa' => $caixa,
                 'chegada' => $pos['chegada'] ?? '', 'atraso' => $atrasoMin, 'desconto_atraso' => $descAtraso, 'dispensado' => $dispensado];
             // "total" é o que falta pagar na segunda: o que já saiu do caixa no dia (sangria) não entra

@@ -637,6 +637,10 @@ h3 small { font-weight: 400; color: var(--muted); }
 .ajuste-linha label { white-space: normal; }
 .ajuste-linha[open] { display: block; }
 .tabela-escala tr:has(.ajuste-linha[open]) td { vertical-align: top; }
+.ajuste-pagamento form { display: grid; gap: 8px; margin-top: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: left; min-width: 220px; }
+.ajuste-pagamento label { display: grid; gap: 4px; font-size: .9rem; }
+.ajuste-pagamento label.check { display: flex; align-items: center; gap: 6px; }
+.tabela-receita tr:has(.ajuste-pagamento[open]) td { vertical-align: top; }
 .botoes-dia { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
 .botoes-dia form { margin: 0; }
 .colar-excel { margin: 0 12px 12px; }
