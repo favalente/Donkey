@@ -128,25 +128,29 @@ function dh_xmenu_separar_tamanho(string $nome): array
     return [$nome, ''];
 }
 
-// Acha a cerveja do catálogo pelo nome do xMenu: igual primeiro, depois a de nome mais curto que contém
+// Acha a cerveja do catálogo pelo nome do xMenu: igual primeiro; senão, a única que contém o nome
+// e ainda não está ligada a outro produto do xMenu ("PESTE NEGRA" não vira a "Peste Negra Toffee")
 function dh_xmenu_casar(string $nome, array $cervejas): ?array
 {
     $alvo = dh_slug($nome);
     // "SoftHop" e "Soft HOP" são a mesma cerveja: compara também sem espaços e hífens
     $junto = fn(string $s) => str_replace('-', '', $s);
-    $melhor = null;
+    $parecidas = [];
     foreach ($cervejas as $c) {
         $nomes = array_filter([dh_slug($c['nome']), $c['id'], dh_slug($c['nome_xmenu'] ?? '')]);
         if (in_array($alvo, $nomes, true) || in_array($junto($alvo), array_map($junto, $nomes), true)) {
             return $c;
         }
+        if (trim((string) ($c['nome_xmenu'] ?? '')) !== '') {
+            continue;
+        }
         foreach ($nomes as $n) {
-            if (strpos('-' . $n . '-', '-' . $alvo . '-') !== false && (!$melhor || strlen($c['id']) < strlen($melhor['id']))) {
-                $melhor = $c;
+            if (strpos('-' . $n . '-', '-' . $alvo . '-') !== false) {
+                $parecidas[$c['id']] = $c;
             }
         }
     }
-    return $melhor;
+    return count($parecidas) === 1 ? reset($parecidas) : null;
 }
 
 // Tap list montada a partir do xMenu, ou null se a unidade não usa xMenu / ainda não há dados
@@ -179,6 +183,8 @@ function dh_xmenu_taplist(string $unidade, array $cervejas): ?array
             $itens[$chave]['precos'] = [];
             // Nome como está no xMenu agora (é o que está engatado de verdade)
             $itens[$chave]['nome_xmenu_atual'] = trim($base);
+            // O nome que aparece é o título do produto no xMenu (o catálogo dá foto e descrição)
+            $itens[$chave]['nome'] = dh_xmenu_ficha($base, '')['nome'];
         }
         if ($p['preco'] > 0) {
             $itens[$chave]['precos'][] = ['tam' => $tam ?: 'dose', 'valor' => $p['preco']];
@@ -217,6 +223,20 @@ function dh_xmenu_completar(array $c, array $ficha): array
     return $c;
 }
 
+// "PESTE NEGRA CARVALHO E AVELÃ" -> "Peste Negra Carvalho e Avelã" (IPA, APA, NEIPA… continuam em maiúsculas)
+function dh_xmenu_titulo(string $s): string
+{
+    $siglas = ['IPA', 'APA', 'NEIPA', 'DIPA', 'TIPA', 'ESB', 'IPL', 'NE', 'DDH', 'BA', 'RIS'];
+    $pequenas = ['e', 'de', 'do', 'da', 'dos', 'das', 'com', 'no', 'na', 'em'];
+    $palavras = explode(' ', mb_strtolower(trim($s), 'UTF-8'));
+    foreach ($palavras as $i => &$p) {
+        $up = mb_strtoupper($p, 'UTF-8');
+        $p = in_array($up, $siglas, true) ? $up : ($i > 0 && in_array($p, $pequenas, true) ? $p : mb_convert_case($p, MB_CASE_TITLE, 'UTF-8'));
+    }
+    unset($p);
+    return implode(' ', $palavras);
+}
+
 // Nome, estilo, ABV, IBU e descrição a partir do texto do xMenu
 // ("Estilo: Catharina Sour | ABV: 4% | IBU: 3" ou um campo por linha)
 function dh_xmenu_ficha(string $base, string $desc): array
@@ -235,7 +255,9 @@ function dh_xmenu_ficha(string $base, string $desc): array
     $texto = preg_replace('/^[^\n]*\|\s*(ABV|IBU)\b[^\n]*$/imu', '', $texto);
     $texto = trim(preg_replace("/\n{3,}/", "\n\n", str_replace("\r", '', $texto)));
     // Nome todo em maiúsculas no xMenu vira "Primeira Letra Maiúscula"
-    $nome = $base === mb_strtoupper($base, 'UTF-8') ? mb_convert_case(mb_strtolower($base, 'UTF-8'), MB_CASE_TITLE, 'UTF-8') : $base;
+    // (também quando quase tudo está em maiúsculas: "PESTE NEGRA CARVALHO e Avelã"); siglas de estilo ficam como estão
+    $maius = preg_match_all('/\p{Lu}/u', $base);
+    $nome = $maius > 2 * preg_match_all('/\p{Ll}/u', $base) ? dh_xmenu_titulo($base) : $base;
     return [
         'nome' => $nome,
         'estilo' => $estilo,
