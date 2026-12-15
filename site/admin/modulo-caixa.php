@@ -539,7 +539,7 @@ function caixa_lista(array $c, string $mes, string $ver, string $conta, string $
             'pagos' => $st === 'pago',
             default => true,
         };
-        if (!$ok || ($conta !== '' && $l['conta'] !== $conta) || ($contasUn !== null && !in_array($l['conta'], $contasUn, true))) {
+        if (!$ok || ($conta !== '' && $l['conta'] !== $conta) || ($contasUn !== null && !in_array($l['conta'], $contasUn, true) && !($l['conta'] === '' && ($l['unidade'] ?? '') === $un))) {
             continue;
         }
         if ($busca !== '' && !str_contains(dh_sem_acento(mb_strtolower($l['historico'] . ' ' . $l['pessoa'] . ' ' . dh_caixa_nome_cod($c, $l['cod']))), dh_sem_acento(mb_strtolower($busca)))) {
@@ -652,7 +652,7 @@ function caixa_tela_painel(): void
         $saldos[$x['id']] = dh_caixa_saldo($c, $x, $hoje);
     }
     $ids = array_column($un === '' ? $c['contas'] : array_filter($c['contas'], fn($x) => $x['unidade'] === $un), 'id');
-    $abertos = array_filter(dh_caixa_ativos($c), fn($l) => empty($l['pago']) && $l['cod'] !== DH_CAIXA_TRANSF && in_array($l['conta'], $ids, true));
+    $abertos = array_filter(dh_caixa_ativos($c), fn($l) => empty($l['pago']) && $l['cod'] !== DH_CAIXA_TRANSF && (in_array($l['conta'], $ids, true) || ($l['conta'] === '' && ($un === '' || ($l['unidade'] ?? '') === $un))));
     $semana = date('Y-m-d', strtotime('+7 days'));
     $soma = fn(array $ls, string $tipo) => array_sum(array_map(fn($l) => (float) $l['valor'], array_filter($ls, fn($l) => $l['tipo'] === $tipo)));
     $atras = array_filter($abertos, fn($l) => $l['data'] < $hoje);

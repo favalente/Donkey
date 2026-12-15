@@ -62,6 +62,7 @@ function pagamentos_acao(string $acao): bool
             $setor = caixa_txt('setor', 40);
             $obs = mb_substr(trim(str_replace("\r", '', (string) ($_POST['obs'] ?? ''))), 0, 500);
             $data = caixa_data_post('data', date('Y-m-d'));
+            $sede = isset(DH_CAIXA_UNIDADES[$_POST['unidade'] ?? '']) ? (string) $_POST['unidade'] : 'maraponga';
             if ($fornecedor === '') {
                 throw new RuntimeException('Escreva para quem é o pagamento (o fornecedor).');
             }
@@ -70,7 +71,7 @@ function pagamentos_acao(string $acao): bool
             }
             $anexo = ($_FILES['anexo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE ? dh_caixa_anexo_salvar($_FILES['anexo'], 'b') : null;
             $id = dh_id_novo('l');
-            dh_caixa_alterar(function (array &$c) use ($id, $fornecedor, $valor, $setor, $obs, $data, $anexo, $usuario) {
+            dh_caixa_alterar(function (array &$c) use ($id, $fornecedor, $valor, $setor, $sede, $obs, $data, $anexo, $usuario) {
                 $centro = '';
                 foreach (dh_caixa_centros($c) as $x) {
                     if (mb_strtolower($x) === mb_strtolower($setor)) {
@@ -79,11 +80,11 @@ function pagamentos_acao(string $acao): bool
                 }
                 $c['lancamentos'][] = ['id' => $id, 'tipo' => 'saida', 'conta' => '', 'cod' => '', 'historico' => mb_substr($fornecedor . ($obs !== '' ? ' · ' . strtok($obs, "\n") : ''), 0, 160),
                     'pessoa' => $fornecedor, 'centro' => $centro, 'valor' => $valor, 'data' => $data, 'pago' => false, 'data_pago' => '', 'valor_pago' => 0,
-                    'serie' => '', 'parcela' => 0, 'parcelas' => 0, 'transf' => '', 'origem' => 'diario', 'setor' => $setor, 'obs' => $obs,
+                    'serie' => '', 'parcela' => 0, 'parcelas' => 0, 'transf' => '', 'origem' => 'diario', 'unidade' => $sede, 'setor' => $setor, 'obs' => $obs,
                     'criado_por' => $usuario['nome'], 'criado_login' => $usuario['login'], 'criado_em' => date('Y-m-d H:i:s')] + ($anexo ? ['anexo' => $anexo] : []);
             });
             dh_notificar('caixa', '💸', 'Novo pagamento: ' . $fornecedor . ' · ' . dh_moeda($valor),
-                trim(($setor !== '' ? $setor . ' · ' : '') . 'pedido por ' . $usuario['nome'] . ($data !== date('Y-m-d') ? ' · para ' . date('d/m', strtotime($data)) : '') . ($obs !== '' ? ' · ' . $obs : '')),
+                trim((DH_CAIXA_UNIDADES[$sede] ?? '') . ' · ' . ($setor !== '' ? $setor . ' · ' : '') . 'pedido por ' . $usuario['nome'] . ($data !== date('Y-m-d') ? ' · para ' . date('d/m', strtotime($data)) : '') . ($obs !== '' ? ' · ' . $obs : '')),
                 './?acao=pagamentos#p-' . $id, $usuario['login'], [], 'pagamento_novo');
             ir('./?acao=pagamentos', 'Pedido enviado ao financeiro: ' . $fornecedor . ', ' . dh_moeda($valor) . '.');
 
@@ -224,6 +225,16 @@ function pagamentos_tela(string $tela): bool
     $desde = date('Y-m-d', strtotime('-45 days'));
     $feitos = array_values(array_filter($todos, fn($l) => !empty($l['pago']) && $l['data_pago'] >= $desde));
     usort($feitos, fn($a, $b) => [$b['data_pago'], $b['alterado_em'] ?? ''] <=> [$a['data_pago'], $a['alterado_em'] ?? '']);
+    // Filtro por sede (fica guardado enquanto navega)
+    if (isset($_GET['sede'])) {
+        $_SESSION['pg_sede'] = isset(DH_CAIXA_UNIDADES[$_GET['sede']]) ? $_GET['sede'] : '';
+    }
+    $sedeF = (string) ($_SESSION['pg_sede'] ?? '');
+    $daSede = fn(array $l) => $sedeF === '' || dh_caixa_unidade_lanc($c, $l) === $sedeF;
+    $nSede = fn(string $u, array $ls) => count(array_filter($ls, fn($l) => $u === '' || dh_caixa_unidade_lanc($c, $l) === $u));
+    $pendTodos = $pend;
+    $pend = array_values(array_filter($pend, $daSede));
+    $feitos = array_values(array_filter($feitos, $daSede));
     $lista = $pagos ? $feitos : $pend;
     $totalPend = array_sum(array_map(fn($l) => (float) $l['valor'], $pend));
     $centros = dh_caixa_centros($c);
@@ -252,6 +263,9 @@ function pagamentos_tela(string $tela): bool
           <label>Para quem (fornecedor) <input name="fornecedor" required maxlength="80" list="pg-fornecedores" autocomplete="off" placeholder="Ex.: Distribuidora de gelo"></label>
           <datalist id="pg-fornecedores"><?php foreach ($fornecedores as $x): ?><option value="<?= e($x) ?>"><?php endforeach; ?></datalist>
           <label>Valor (R$) <input name="valor" required inputmode="decimal" placeholder="0,00" autocomplete="off" class="pg-valor"></label>
+          <fieldset class="pg-sede"><legend>Sede</legend>
+            <?php foreach (array_reverse(DH_CAIXA_UNIDADES, true) as $k => $rot): ?><label class="pg-sede-op"><input type="radio" name="unidade" value="<?= e($k) ?>" <?= $k === 'maraponga' ? 'checked' : '' ?>> <?= e($rot) ?></label><?php endforeach; ?>
+          </fieldset>
           <label>Setor
             <select name="setor"><option value="">—</option><?php foreach ($centros as $x): if (mb_strtoupper($x) === 'GERAL') { continue; } ?><option <?= $meuSetor === $x ? 'selected' : '' ?>><?= e($x) ?></option><?php endforeach; ?><option value="Outro" <?= $meuSetor === 'Outro' ? 'selected' : '' ?>>Outro</option></select></label>
           <details class="pg-mais">
@@ -267,6 +281,10 @@ function pagamentos_tela(string $tela): bool
       <?php if ($pagar): $cp = dh_caixa_conta($c, $contaPadrao); ?>
         <p class="dica">Na baixa, a conta já vem como a que o fornecedor costuma ser pago; fornecedor novo vem <b><?= e($cp['nome'] ?? 'sem conta') ?></b>. <a href="./?acao=caixa-cadastros#diario">Trocar a conta padrão</a></p>
       <?php endif; ?>
+      <p class="chips-comparar pg-filtro-sede" aria-label="Filtrar por sede">
+        <a href="./?acao=pagamentos<?= $pagos ? '&amp;ver=pagos' : '' ?>&amp;sede=" class="<?= $sedeF === '' ? 'ativo' : '' ?>">Todas as sedes <small><?= $nSede('', $pendTodos) ?></small></a>
+        <?php foreach (array_reverse(DH_CAIXA_UNIDADES, true) as $k => $rot): ?><a href="./?acao=pagamentos<?= $pagos ? '&amp;ver=pagos' : '' ?>&amp;sede=<?= e($k) ?>" class="<?= $sedeF === $k ? 'ativo' : '' ?>"><?= e($rot) ?> <small><?= $nSede($k, $pendTodos) ?></small></a><?php endforeach; ?>
+      </p>
       <div class="abas">
         <a href="./?acao=pagamentos" class="<?= !$pagos ? 'ativo' : '' ?>">⏳ Para pagar <small><?= count($pend) ?></small></a>
         <a href="./?acao=pagamentos&amp;ver=pagos" class="<?= $pagos ? 'ativo' : '' ?>">✅ Pagos <small><?= count($feitos) ?></small></a>
@@ -290,7 +308,7 @@ function pagamentos_tela(string $tela): bool
             <div class="pg-topo">
               <div class="pg-info">
                 <strong><?= e($l['pessoa']) ?></strong>
-                <span><?= $l['setor'] !== '' ? '📍 ' . e($l['setor']) . ' · ' : '' ?>pedido por <?= e($l['criado_por'] ?: '?') ?><?= $l['criado_em'] !== '' ? ' em ' . e(date('d/m H:i', strtotime($l['criado_em']))) : '' ?></span>
+                <span><?= ($u = DH_CAIXA_UNIDADES[dh_caixa_unidade_lanc($c, $l)] ?? '') !== '' ? '🏠 ' . e($u) . ' · ' : '' ?><?= $l['setor'] !== '' ? '📍 ' . e($l['setor']) . ' · ' : '' ?>pedido por <?= e($l['criado_por'] ?: '?') ?><?= $l['criado_em'] !== '' ? ' em ' . e(date('d/m H:i', strtotime($l['criado_em']))) : '' ?></span>
                 <?php if (!$pagos): ?><span class="pg-prazo"><?= $atrasado ? '🔴 Era para ' . e(date('d/m', strtotime($l['data']))) : ($l['data'] === $hoje ? 'Pagar hoje' : 'Pagar até ' . e(date('d/m', strtotime($l['data'])))) ?></span><?php endif; ?>
                 <?php if ($l['obs'] !== ''): ?><small class="pg-obs"><?= nl2br(e($l['obs'])) ?></small><?php endif; ?>
                 <?php if ($pagos): ?><small>✅ Pago em <?= e(date('d/m', strtotime($l['data_pago']))) ?> por <?= e($l['pago_por'] ?? $l['alterado_por'] ?? '') ?><?= $pagar ? ' · ' . e($conta['nome'] ?? '?') . ' · ' . e(dh_caixa_nome_cod($c, $l['cod'])) . ($l['centro'] !== '' ? ' · ' . e($l['centro']) : '') : '' ?></small><?php endif; ?>

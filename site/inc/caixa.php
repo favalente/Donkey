@@ -852,3 +852,10 @@ function dh_caixa_conta_diario(array $c): string
     }
     return dh_caixa_conta($c, (string) ($c['diario_conta'] ?? '')) ? (string) $c['diario_conta'] : '';
 }
+
+// Sede (unidade) do lançamento: a da conta; pedido do dia ainda sem conta, a sede escolhida no pedido
+function dh_caixa_unidade_lanc(array $c, array $l): string
+{
+    $conta = ($l['conta'] ?? '') !== '' ? dh_caixa_conta($c, $l['conta']) : null;
+    return (string) ($conta['unidade'] ?? ($l['unidade'] ?? ''));
+}
