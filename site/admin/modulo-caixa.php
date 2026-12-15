@@ -428,6 +428,15 @@ function caixa_acao(string $acao): bool
             });
             ir('./?acao=caixa-cadastros#freelas', 'Pagamento de freelancers: configuração salva.');
 
+        case 'caixa-diario-conta':
+            exigir_post();
+            exigir('caixa');
+            $conta = (string) ($_POST['conta'] ?? '');
+            dh_caixa_alterar(function (array &$c) use ($conta) {
+                $c['diario_conta_padrao'] = dh_caixa_conta($c, $conta) ? $conta : '';
+            });
+            ir('./?acao=caixa-cadastros#diario', 'Pagamentos Diários: conta padrão salva.');
+
         case 'caixa-metas':
             // Metas em % da receita (em branco = sem meta)
             exigir_post();
@@ -1248,6 +1257,15 @@ function caixa_tela_cadastros(): void
           <select name="centro"><option value="">—</option><?php foreach (dh_caixa_centros($c) as $x): ?><option <?= $cf['centro'] === $x ? 'selected' : '' ?>><?= e($x) ?></option><?php endforeach; ?></select></label>
         <label>O que foi pago no dia pelo caixa (sangria) sai de qual conta? <small>(opcional; em branco, não entra no Caixa)</small>
           <select name="conta_caixa"><option value="">— não lançar —</option><?php foreach ($ativas as $x): ?><option value="<?= e($x['id']) ?>" <?= $cf['conta_caixa'] === $x['id'] ? 'selected' : '' ?>><?= e($x['nome']) ?></option><?php endforeach; ?></select></label>
+        <button class="btn primario">Salvar</button>
+      </form>
+
+      <h2 id="diario">💸 Pagamentos Diários</h2>
+      <?php $cd = (string) ($c['diario_conta_padrao'] ?? ''); $cdAuto = dh_caixa_conta($c, dh_caixa_conta_diario(['diario_conta_padrao' => ''] + $c)); ?>
+      <p class="dica">Conta que já vem escolhida quando o financeiro dá a baixa num pagamento do dia (dá para trocar na hora).</p>
+      <form method="post" action="./?acao=caixa-diario-conta" class="form-cerveja cx-conta-form"><?= $csrf ?>
+        <label>Conta padrão
+          <select name="conta"><option value="">Automática<?= $cdAuto ? ' (' . e($cdAuto['nome']) . ')' : '' ?></option><?php foreach ($ativas as $x): ?><option value="<?= e($x['id']) ?>" <?= $cd === $x['id'] ? 'selected' : '' ?>><?= e($x['nome']) ?></option><?php endforeach; ?></select></label>
         <button class="btn primario">Salvar</button>
       </form>
 

@@ -789,10 +789,13 @@ function dh_caixa_nome_chave(string $s): string
     return strtr($s, ['Á' => 'A', 'À' => 'A', 'Â' => 'A', 'Ã' => 'A', 'É' => 'E', 'Ê' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ô' => 'O', 'Õ' => 'O', 'Ú' => 'U', 'Ç' => 'C']);
 }
 
-// O último pagamento de cada fornecedor (conta, categoria e centro), para já vir escolhido na baixa
+// Para cada fornecedor: a conta de onde ele costuma ser pago (a mais usada no último ano; empate = a mais
+// recente) e a categoria e o centro do último pagamento, para já virem escolhidos na baixa
 function dh_caixa_ultimo_por_pessoa(array $c): array
 {
     $r = [];
+    $usos = [];
+    $desde = date('Y-m-d', strtotime('-12 months'));
     foreach (dh_caixa_ativos($c) as $l) {
         if ($l['tipo'] !== 'saida' || empty($l['pago']) || ($l['pessoa'] ?? '') === '' || ($l['cod'] ?? '') === '' || $l['cod'] === DH_CAIXA_TRANSF) {
             continue;
@@ -801,6 +804,16 @@ function dh_caixa_ultimo_por_pessoa(array $c): array
         if (!isset($r[$k]) || $l['data_pago'] >= $r[$k]['data']) {
             $r[$k] = ['data' => $l['data_pago'], 'cod' => $l['cod'], 'centro' => $l['centro'] ?? '', 'conta' => $l['conta']];
         }
+        if ($l['data_pago'] >= $desde) {
+            $u = &$usos[$k][$l['conta']];
+            $u = [($u[0] ?? 0) + 1, max($u[1] ?? '', $l['data_pago'])];
+            unset($u);
+        }
+    }
+    foreach ($usos as $k => $porConta) {
+        uasort($porConta, fn($a, $b) => $b <=> $a);
+        $r[$k]['conta'] = (string) array_key_first($porConta);
+        $r[$k]['vezes'] = $porConta[$r[$k]['conta']][0];
     }
     return $r;
 }
@@ -822,4 +835,20 @@ function dh_caixa_fornecedores(array $c, int $max = 400): array
     $r = array_map(fn($k) => $nome[$k], array_keys(array_slice($n, 0, $max, true)));
     sort($r, SORT_NATURAL | SORT_FLAG_CASE);
     return $r;
+}
+
+// Conta que já vem escolhida na baixa dos Pagamentos Diários: a configurada em Contas e categorias;
+// sem configuração, a conta do Mercado Pago (de onde sai a maioria dos pagamentos do dia a dia)
+function dh_caixa_conta_diario(array $c): string
+{
+    $cfg = (string) ($c['diario_conta_padrao'] ?? '');
+    if ($cfg !== '' && dh_caixa_conta($c, $cfg)) {
+        return $cfg;
+    }
+    foreach (dh_caixa_contas_ativas($c) as $x) {
+        if (preg_match('/MERCADO\s*PAGO/i', $x['nome'])) {
+            return $x['id'];
+        }
+    }
+    return dh_caixa_conta($c, (string) ($c['diario_conta'] ?? '')) ? (string) $c['diario_conta'] : '';
 }

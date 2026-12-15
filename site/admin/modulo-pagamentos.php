@@ -232,6 +232,7 @@ function pagamentos_tela(string $tela): bool
     $mapa = $pagar ? dh_caixa_plano_mapa($c) : [];
     $ultimo = $pagar && !$pagos ? dh_caixa_ultimo_por_pessoa($c) : [];
     $fornecedores = dh_caixa_fornecedores($c);
+    $contaPadrao = $pagar ? dh_caixa_conta_diario($c) : '';
     $meuSetor = '';
     foreach (array_reverse($todos) as $l) {
         if (($l['criado_login'] ?? '') === $usuario['login'] && ($l['setor'] ?? '') !== '') {
@@ -263,6 +264,9 @@ function pagamentos_tela(string $tela): bool
         </form>
       </details>
 
+      <?php if ($pagar): $cp = dh_caixa_conta($c, $contaPadrao); ?>
+        <p class="dica">Na baixa, a conta já vem como a que o fornecedor costuma ser pago; fornecedor novo vem <b><?= e($cp['nome'] ?? 'sem conta') ?></b>. <a href="./?acao=caixa-cadastros#diario">Trocar a conta padrão</a></p>
+      <?php endif; ?>
       <div class="abas">
         <a href="./?acao=pagamentos" class="<?= !$pagos ? 'ativo' : '' ?>">⏳ Para pagar <small><?= count($pend) ?></small></a>
         <a href="./?acao=pagamentos&amp;ver=pagos" class="<?= $pagos ? 'ativo' : '' ?>">✅ Pagos <small><?= count($feitos) ?></small></a>
@@ -277,7 +281,7 @@ function pagamentos_tela(string $tela): bool
             $atrasado = !$pagos && $l['data'] < $hoje;
             $meu = $l['criado_login'] === $usuario['login'];
             $sug = $ultimo[dh_caixa_nome_chave($l['pessoa'])] ?? [];
-            $contaSel = $sug['conta'] ?? ($c['diario_conta'] ?? '');
+            $contaSel = isset($sug['conta']) && dh_caixa_conta($c, $sug['conta']) && !empty(dh_caixa_conta($c, $sug['conta'])['ativa']) ? $sug['conta'] : $contaPadrao;
             $codSel = $sug['cod'] ?? '';
             $centroSel = $l['centro'] !== '' ? $l['centro'] : ($sug['centro'] ?? '');
             $conta = $pagos ? dh_caixa_conta($c, $l['conta']) : null;
@@ -321,7 +325,7 @@ function pagamentos_tela(string $tela): bool
                     <label>Pago em <input type="date" name="data_pago" value="<?= e($hoje) ?>"></label>
                   </div>
                   <label>🧾 Comprovante <small>(foto ou PDF)</small><input type="file" name="comprovante" accept="image/*,application/pdf"></label>
-                  <?php if ($sug): ?><p class="dica">Conta, categoria e centro vieram do último pagamento a <?= e($l['pessoa']) ?> (<?= e(date('d/m/Y', strtotime($sug['data']))) ?>). Confira.</p><?php endif; ?>
+                  <?php if ($sug): ?><p class="dica"><?= $contaSel !== $contaPadrao ? 'A conta é a que ' . e($l['pessoa']) . ' costuma ser pago(a). ' : '' ?>Categoria e centro vieram do último pagamento a <?= e($l['pessoa']) ?> (<?= e(date('d/m/Y', strtotime($sug['data']))) ?>). Confira.</p><?php endif; ?>
                   <div class="barra-salvar"><button class="btn primario largo">Confirmar pagamento</button></div>
                 </form>
               </details>
