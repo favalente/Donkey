@@ -62,7 +62,7 @@ function pagamentos_acao(string $acao): bool
             $setor = caixa_txt('setor', 40);
             $obs = mb_substr(trim(str_replace("\r", '', (string) ($_POST['obs'] ?? ''))), 0, 500);
             $data = caixa_data_post('data', date('Y-m-d'));
-            $sede = isset(DH_CAIXA_UNIDADES[$_POST['unidade'] ?? '']) ? (string) $_POST['unidade'] : 'maraponga';
+            $sede = isset(DH_CAIXA_UNIDADES[$_POST['unidade'] ?? '']) ? (string) $_POST['unidade'] : 'aldeota';
             if ($fornecedor === '') {
                 throw new RuntimeException('Escreva para quem é o pagamento (o fornecedor).');
             }
@@ -264,7 +264,7 @@ function pagamentos_tela(string $tela): bool
           <datalist id="pg-fornecedores"><?php foreach ($fornecedores as $x): ?><option value="<?= e($x) ?>"><?php endforeach; ?></datalist>
           <label>Valor (R$) <input name="valor" required inputmode="decimal" placeholder="0,00" autocomplete="off" class="pg-valor"></label>
           <fieldset class="pg-sede"><legend>Sede</legend>
-            <?php foreach (array_reverse(DH_CAIXA_UNIDADES, true) as $k => $rot): ?><label class="pg-sede-op"><input type="radio" name="unidade" value="<?= e($k) ?>" <?= $k === 'maraponga' ? 'checked' : '' ?>> <?= e($rot) ?></label><?php endforeach; ?>
+            <?php foreach (DH_CAIXA_UNIDADES as $k => $rot): ?><label class="pg-sede-op"><input type="radio" name="unidade" value="<?= e($k) ?>" <?= $k === 'aldeota' ? 'checked' : '' ?>> <?= e($rot) ?></label><?php endforeach; ?>
           </fieldset>
           <label>Setor
             <select name="setor"><option value="">—</option><?php foreach ($centros as $x): if (mb_strtoupper($x) === 'GERAL') { continue; } ?><option <?= $meuSetor === $x ? 'selected' : '' ?>><?= e($x) ?></option><?php endforeach; ?><option value="Outro" <?= $meuSetor === 'Outro' ? 'selected' : '' ?>>Outro</option></select></label>
@@ -283,7 +283,7 @@ function pagamentos_tela(string $tela): bool
       <?php endif; ?>
       <p class="chips-comparar pg-filtro-sede" aria-label="Filtrar por sede">
         <a href="./?acao=pagamentos<?= $pagos ? '&amp;ver=pagos' : '' ?>&amp;sede=" class="<?= $sedeF === '' ? 'ativo' : '' ?>">Todas as sedes <small><?= $nSede('', $pendTodos) ?></small></a>
-        <?php foreach (array_reverse(DH_CAIXA_UNIDADES, true) as $k => $rot): ?><a href="./?acao=pagamentos<?= $pagos ? '&amp;ver=pagos' : '' ?>&amp;sede=<?= e($k) ?>" class="<?= $sedeF === $k ? 'ativo' : '' ?>"><?= e($rot) ?> <small><?= $nSede($k, $pendTodos) ?></small></a><?php endforeach; ?>
+        <?php foreach (DH_CAIXA_UNIDADES as $k => $rot): ?><a href="./?acao=pagamentos<?= $pagos ? '&amp;ver=pagos' : '' ?>&amp;sede=<?= e($k) ?>" class="<?= $sedeF === $k ? 'ativo' : '' ?>"><?= e($rot) ?> <small><?= $nSede($k, $pendTodos) ?></small></a><?php endforeach; ?>
       </p>
       <div class="abas">
         <a href="./?acao=pagamentos" class="<?= !$pagos ? 'ativo' : '' ?>">⏳ Para pagar <small><?= count($pend) ?></small></a>
