@@ -31,6 +31,8 @@ const DH_PERMISSOES = [
     'manutencao' => ['admin', 'manutencao'],
     'freelancers' => ['admin', 'financeiro'],
     'caixa' => ['admin', 'financeiro'],
+    // Pedir pagamento do dia (fornecedor e valor): toda a equipe; pagar é de quem tem o Caixa
+    'pagamentos' => ['admin', 'financeiro', 'designer', 'barman', 'cervejaria', 'chegada', 'manutencao'],
     'usuarios' => ['admin'],
     'importar' => ['admin'],
 ];
@@ -47,6 +49,7 @@ const DH_ABAS = [
     'relatorio' => ['Financeiro → Bandas', 'cachês do mês'],
     'freelancers' => ['Financeiro → Freelancers', 'pagamento semanal'],
     'vendas' => ['Financeiro → Chope', 'relatórios de vendas de chope'],
+    'pagamentos' => ['Pagamentos Diários', 'pedir ao financeiro um pagamento do dia (fornecedor e valor)'],
     'caixa' => ['Caixa (fluxo de caixa)', 'contas, lançamentos a pagar e a receber, fluxo de caixa'],
     'orcamentos' => ['Orçamentos', ''],
     'contratos' => ['Contratos', 'pedidos, contratos, produtos e cupons'],

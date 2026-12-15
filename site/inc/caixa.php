@@ -739,3 +739,87 @@ function dh_caixa_prolabore_candidatos(array $c, array $socios): array
     }
     return $r;
 }
+
+// ---- 💸 Pagamentos Diários (o grupo do WhatsApp): os setores pedem, o financeiro paga ----
+// Cada pedido já é um lançamento do Caixa (saída a pagar, origem "diario"), sem conta nem categoria
+// até o financeiro dar a baixa escolhendo conta, categoria e centro de custo e anexando o comprovante.
+
+const DH_DIR_CAIXA_ANEXOS = DH_RAIZ . '/dados/caixa-anexos';
+
+function dh_caixa_diarios(array $c): array
+{
+    return array_filter(dh_caixa_ativos($c), fn($l) => ($l['origem'] ?? '') === 'diario');
+}
+
+// Guarda a foto/PDF (comprovante ou boleto) fora da web; devolve os dados que vão no lançamento
+function dh_caixa_anexo_salvar(array $arq, string $prefixo): array
+{
+    $err = $arq['error'] ?? UPLOAD_ERR_NO_FILE;
+    if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE || ($arq['size'] ?? 0) > DH_COMPROVANTE_MAX) {
+        throw new RuntimeException('O arquivo é grande demais. Mande um print ou uma foto do comprovante.');
+    }
+    if ($err !== UPLOAD_ERR_OK || !is_uploaded_file($arq['tmp_name'])) {
+        throw new RuntimeException('Não foi possível receber o arquivo. Tente de novo.');
+    }
+    $tipo = class_exists('finfo') ? (string) (new finfo(FILEINFO_MIME_TYPE))->file($arq['tmp_name']) : (string) mime_content_type($arq['tmp_name']);
+    if (!isset(DH_COMPROVANTE_TIPOS[$tipo])) {
+        throw new RuntimeException('O arquivo precisa ser uma foto (JPG, PNG) ou um PDF.');
+    }
+    if (!is_dir(DH_DIR_CAIXA_ANEXOS) && !@mkdir(DH_DIR_CAIXA_ANEXOS, 0755, true)) {
+        throw new RuntimeException('Não foi possível guardar o arquivo agora. Tente de novo mais tarde.');
+    }
+    $nome = preg_replace('/[^a-z0-9]/', '', $prefixo) . '-' . bin2hex(random_bytes(6)) . '.' . DH_COMPROVANTE_TIPOS[$tipo];
+    if (!move_uploaded_file($arq['tmp_name'], DH_DIR_CAIXA_ANEXOS . '/' . $nome)) {
+        throw new RuntimeException('Não foi possível guardar o arquivo agora. Tente de novo.');
+    }
+    return ['arquivo' => $nome, 'tipo' => $tipo,
+        'nome' => mb_substr(preg_replace('/[^\p{L}\p{N} ._()-]/u', '', (string) ($arq['name'] ?? '')), 0, 80) ?: 'arquivo.' . DH_COMPROVANTE_TIPOS[$tipo]];
+}
+
+function dh_caixa_anexo_caminho(?array $a): ?string
+{
+    $n = (string) ($a['arquivo'] ?? '');
+    $f = DH_DIR_CAIXA_ANEXOS . '/' . basename($n);
+    return preg_match('/^[a-z0-9]+-[0-9a-f]{12}\.[a-z]{3,4}$/', $n) && is_file($f) ? $f : null;
+}
+
+function dh_caixa_nome_chave(string $s): string
+{
+    $s = mb_strtoupper(trim(preg_replace('/\s+/u', ' ', $s)));
+    return strtr($s, ['Á' => 'A', 'À' => 'A', 'Â' => 'A', 'Ã' => 'A', 'É' => 'E', 'Ê' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ô' => 'O', 'Õ' => 'O', 'Ú' => 'U', 'Ç' => 'C']);
+}
+
+// O último pagamento de cada fornecedor (conta, categoria e centro), para já vir escolhido na baixa
+function dh_caixa_ultimo_por_pessoa(array $c): array
+{
+    $r = [];
+    foreach (dh_caixa_ativos($c) as $l) {
+        if ($l['tipo'] !== 'saida' || empty($l['pago']) || ($l['pessoa'] ?? '') === '' || ($l['cod'] ?? '') === '' || $l['cod'] === DH_CAIXA_TRANSF) {
+            continue;
+        }
+        $k = dh_caixa_nome_chave($l['pessoa']);
+        if (!isset($r[$k]) || $l['data_pago'] >= $r[$k]['data']) {
+            $r[$k] = ['data' => $l['data_pago'], 'cod' => $l['cod'], 'centro' => $l['centro'] ?? '', 'conta' => $l['conta']];
+        }
+    }
+    return $r;
+}
+
+// Fornecedores mais usados no último ano (sugestões ao digitar)
+function dh_caixa_fornecedores(array $c, int $max = 400): array
+{
+    $desde = date('Y-m-d', strtotime('-12 months'));
+    $n = [];
+    $nome = [];
+    foreach (dh_caixa_ativos($c) as $l) {
+        if ($l['tipo'] === 'saida' && ($l['pessoa'] ?? '') !== '' && dh_caixa_data($l) >= $desde) {
+            $k = dh_caixa_nome_chave($l['pessoa']);
+            $n[$k] = ($n[$k] ?? 0) + 1;
+            $nome[$k] ??= trim($l['pessoa']);
+        }
+    }
+    arsort($n);
+    $r = array_map(fn($k) => $nome[$k], array_keys(array_slice($n, 0, $max, true)));
+    sort($r, SORT_NATURAL | SORT_FLAG_CASE);
+    return $r;
+}

@@ -1270,3 +1270,35 @@ h3 small { font-weight: 400; color: var(--muted); }
 .cx-recat span { display: grid; gap: 2px; min-width: 0; }
 .cx-recat small { color: var(--muted); }
 .cx-recat:has(input:checked) { border-color: var(--amber); background: rgba(233, 162, 59, .1); }
+
+/* 💸 Pagamentos Diários */
+.pg-novo, .pg-baixa { margin: 10px 0; }
+.pg-novo > summary, .pg-baixa > summary { list-style: none; cursor: pointer; min-height: 44px; }
+.pg-novo > summary::-webkit-details-marker, .pg-baixa > summary::-webkit-details-marker { display: none; }
+.pg-novo[open] > summary { margin-bottom: 10px; }
+.pg-form { padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.pg-valor, .pg-form input[name=fornecedor] { font-size: 1.15rem; }
+.pg-mais { margin: 6px 0 10px; }
+.pg-mais > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.pg-total { font-size: 1.05rem; margin: 8px 0; }
+.pg-lista { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 10px; }
+.pg-item { padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); scroll-margin-top: 80px; }
+.pg-item.atrasado { border: 2px solid var(--erro); }
+.pg-item.destaque { box-shadow: 0 0 0 3px var(--destaque, #f5b301); }
+.pg-topo { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.pg-info { display: grid; gap: 3px; min-width: 0; }
+.pg-info strong { font-size: 1.1rem; overflow-wrap: anywhere; }
+.pg-info span, .pg-info small { color: var(--muted, #666); }
+.pg-prazo { font-weight: 700; color: inherit !important; }
+.pg-obs { white-space: normal; overflow-wrap: anywhere; }
+.pg-valor-item { font-size: 1.3rem; white-space: nowrap; }
+.pg-arquivos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.pg-arquivos .btn, .pg-botoes .btn { min-height: 44px; display: inline-flex; align-items: center; }
+.pg-botoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.pg-botoes:empty { display: none; }
+.pg-baixa form { margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--bg, transparent); border: 1px dashed var(--line); }
+.pg-anexar { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.pg-lista { grid-template-columns: minmax(0, 1fr); }
+.pg-item, .pg-baixa, .pg-baixa form { min-width: 0; max-width: 100%; }
+.pg-item select, .pg-item input:not([type=checkbox]):not([type=file]), .pg-form select, .pg-form input:not([type=file]) { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.pg-item input[type=file], .pg-form input[type=file] { max-width: 100%; }

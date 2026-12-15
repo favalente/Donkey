@@ -187,6 +187,9 @@ function caixa_acao(string $acao): bool
                     throw new RuntimeException('Esse lançamento não existe mais.');
                 }
                 $l = &$c['lancamentos'][$i];
+                if (!$desfazer && !dh_caixa_conta($c, $l['conta'])) {
+                    throw new RuntimeException('Esse pagamento ainda não tem conta. Dê a baixa em 💸 Pagamentos Diários (ou em Editar), escolhendo a conta.');
+                }
                 if ($desfazer) {
                     $l['pago'] = false;
                     $l['data_pago'] = '';
@@ -596,7 +599,8 @@ function caixa_linha(array $c, array $l, string $voltar): void
         <span class="cx-data"><strong><?= date('d', strtotime($d)) ?></strong><?= e(mb_substr(DH_MESES[(int) date('n', strtotime($d))], 0, 3)) ?></span>
         <div class="cx-info">
           <strong><?= e($l['historico'] !== '' ? $l['historico'] : dh_caixa_nome_cod($c, $l['cod'])) ?><?= $l['parcelas'] ? ' <small>(' . $l['parcela'] . ' de ' . $l['parcelas'] . ')</small>' : '' ?></strong>
-          <span><?= e(dh_caixa_nome_cod($c, $l['cod'])) ?><?= $l['pessoa'] !== '' ? ' · ' . e($l['pessoa']) : '' ?> · <?= e($conta['nome'] ?? '?') ?></span>
+          <span><?= e(dh_caixa_nome_cod($c, $l['cod'])) ?><?= $l['pessoa'] !== '' ? ' · ' . e($l['pessoa']) : '' ?> · <?= e($conta['nome'] ?? (($l['origem'] ?? '') === 'diario' ? 'conta a escolher' : '?')) ?></span>
+          <?php if (($l['origem'] ?? '') === 'diario'): ?><small>💸 Pagamento diário<?= !empty($l['criado_por']) ? ' · pedido por ' . e($l['criado_por']) : '' ?><?php if (!empty($l['comprovante'])): ?> · <a href="./?acao=pagamentos-arquivo&amp;id=<?= e($l['id']) ?>&amp;qual=comprovante" target="_blank" rel="noopener">🧾 comprovante</a><?php endif; ?></small><?php endif; ?>
           <?php if (!empty($l['excluido_em'])): ?><small>Apagado em <?= e(date('d/m/Y', strtotime($l['excluido_em']))) ?> por <?= e($l['excluido_por'] ?? '') ?></small>
           <?php elseif ($st === 'pago' && $l['data_pago'] !== $l['data']): ?><small>Vencimento <?= e(date('d/m', strtotime($l['data']))) ?></small>
           <?php elseif ($st !== 'pago'): ?><small>Vence <?= e(date('d/m/Y', strtotime($l['data']))) ?></small><?php endif; ?>
@@ -609,7 +613,9 @@ function caixa_linha(array $c, array $l, string $voltar): void
           <?php if (!empty($l['excluido_em'])): ?>
             <form method="post" action="./?acao=caixa-recuperar"><?= $csrf ?><input type="hidden" name="id" value="<?= e($l['id']) ?>"><button class="btn secundario">↩ Recuperar</button></form>
           <?php else: ?>
-            <?php if ($st !== 'pago'): ?>
+            <?php if ($st !== 'pago' && ($l['origem'] ?? '') === 'diario' && !$conta): ?>
+              <a class="btn primario" href="./?acao=pagamentos#p-<?= e($l['id']) ?>">✅ Dar baixa</a>
+            <?php elseif ($st !== 'pago'): ?>
               <form method="post" action="./?acao=caixa-pagar" onsubmit="return confirm('Marcar como <?= $ent ? 'recebido' : 'pago' ?> hoje (<?= e(dh_moeda($l['valor'])) ?>)?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($l['id']) ?>"><input type="hidden" name="voltar" value="<?= e($voltar) ?>"><button class="btn primario">✅ <?= $ent ? 'Recebi' : 'Paguei' ?></button></form>
             <?php endif; ?>
             <?php if (!$transf): ?><a class="btn secundario" href="./?acao=caixa-lancamento&amp;id=<?= e($l['id']) ?>&amp;voltar=<?= e(rawurlencode($voltar)) ?>">Editar</a>
