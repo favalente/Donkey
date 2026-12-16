@@ -821,9 +821,12 @@ $csrf = '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf']) . '">'
   <script>
     var busca = document.getElementById('busca'), soSemPasta = false;
     function filtrarLista() {
-      var q = busca.value.toLowerCase().trim();
+      // Cada palavra precisa aparecer, sem acento, parênteses ou pontuação ("severina caju" acha "Severina Sour (Caju)")
+      var norm = function (t) { return (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); };
+      var q = norm(busca.value), palavras = q ? q.split(' ') : [];
       document.querySelectorAll('.lista li').forEach(function (li) {
-        li.hidden = (q && li.getAttribute('data-busca').indexOf(q) === -1) || (soSemPasta && li.getAttribute('data-sem-pasta') !== '1');
+        var b = ' ' + norm(li.getAttribute('data-busca')) + ' ';
+        li.hidden = !palavras.every(function (p) { return b.indexOf(p) >= 0; }) || (soSemPasta && li.getAttribute('data-sem-pasta') !== '1');
       });
     }
     if (busca) busca.addEventListener('input', filtrarLista);

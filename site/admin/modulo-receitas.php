@@ -271,11 +271,14 @@ function receitas_tela_lista(): void
         // Filtro na hora, sem acento e sem diferenciar maiúsculas
         (function () {
           var campo = document.getElementById('filtro-receitas'), so = document.getElementById('so-com-receita'), vazio = document.getElementById('filtro-vazio');
-          function norm(t) { return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+          // Cada palavra digitada precisa aparecer, em qualquer ordem e sem contar parênteses e pontuação
+          // ("severina caju" acha "Severina Sour (Caju)")
+          function norm(t) { return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
           function filtrar() {
-            var q = norm(campo.value.trim()), achou = 0;
+            var q = norm(campo.value), palavras = q ? q.split(' ') : [], achou = 0;
             document.querySelectorAll('li[data-busca]').forEach(function (li) {
-              var ok = (!q || li.dataset.busca.indexOf(q) >= 0) && (!so.checked || li.dataset.receita);
+              var b = ' ' + norm(li.dataset.busca) + ' ';
+              var ok = palavras.every(function (p) { return b.indexOf(p) >= 0; }) && (!so.checked || li.dataset.receita);
               li.hidden = !ok; if (ok) achou++;
             });
             document.querySelectorAll('.lista-lotes').forEach(function (ul) {
