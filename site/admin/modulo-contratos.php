@@ -648,6 +648,8 @@ function contratos_card(array $k): void
           <strong><?= e($nome) ?></strong>
           <span><?= $k['numero'] !== '' ? e($k['numero']) . ' · ' : '' ?><?= e(DH_CONTRATO_TIPOS[$k['tipo']]) ?></span>
           <span><?= $quando ? '📅 ' . e(dh_data_br($quando)) . ' · ' : '' ?><strong class="valor"><?= e(dh_moeda(dh_contrato_total($k))) ?></strong></span>
+          <?php $hora = $k['tipo'] === 'evento' ? (string) ($f['hora_inicio'] ?? '') : (string) ($f['entrega_hora'] ?? ''); ?>
+          <?php if ($quando && $hora !== ''): ?><span class="card-hora">🕐 <?= $k['tipo'] === 'evento' ? 'Início às ' . e($hora) : (!empty($f['entrega_hora_estimada']) ? 'Entrega por volta das ' . e($hora) : 'Entrega às ' . e($hora)) ?></span><?php endif; ?>
           <span class="tags"><?= dh_contrato_tag($k) ?>
             <?php if ($k['status'] === 'enviado'): ?>
               <em class="tag <?= $donkey ? 'ct-ok' : 'cinza' ?>">Donkey <?= $donkey ? '✓' : 'pendente' ?></em>
