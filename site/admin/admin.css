@@ -1307,3 +1307,5 @@ h3 small { font-weight: 400; color: var(--muted); }
 .pg-sede-op { display: flex !important; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; border: 2px solid var(--line); border-radius: 999px; cursor: pointer; font-weight: 700; margin: 0 !important; }
 .pg-sede-op input { width: 22px; height: 22px; margin: 0; }
 .pg-sede-op:has(input:checked) { border-color: var(--amber); background: var(--caixa); }
+.pg-copiar { min-height: 48px; margin: 6px 0 2px; justify-self: start; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.pg-copiar.copiado { border-color: var(--ok, #2e7d32); color: var(--ok, #2e7d32); }

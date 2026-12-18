@@ -62,6 +62,7 @@ function pagamentos_acao(string $acao): bool
             $setor = caixa_txt('setor', 40);
             $obs = mb_substr(trim(str_replace("\r", '', (string) ($_POST['obs'] ?? ''))), 0, 500);
             $data = caixa_data_post('data', date('Y-m-d'));
+            $pix = caixa_txt('pix', 120);
             $sede = isset(DH_CAIXA_UNIDADES[$_POST['unidade'] ?? '']) ? (string) $_POST['unidade'] : 'aldeota';
             if ($fornecedor === '') {
                 throw new RuntimeException('Escreva para quem é o pagamento (o fornecedor).');
@@ -71,7 +72,7 @@ function pagamentos_acao(string $acao): bool
             }
             $anexo = ($_FILES['anexo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE ? dh_caixa_anexo_salvar($_FILES['anexo'], 'b') : null;
             $id = dh_id_novo('l');
-            dh_caixa_alterar(function (array &$c) use ($id, $fornecedor, $valor, $setor, $sede, $obs, $data, $anexo, $usuario) {
+            dh_caixa_alterar(function (array &$c) use ($id, $fornecedor, $valor, $setor, $sede, $obs, $pix, $data, $anexo, $usuario) {
                 $centro = '';
                 foreach (dh_caixa_centros($c) as $x) {
                     if (mb_strtolower($x) === mb_strtolower($setor)) {
@@ -80,11 +81,11 @@ function pagamentos_acao(string $acao): bool
                 }
                 $c['lancamentos'][] = ['id' => $id, 'tipo' => 'saida', 'conta' => '', 'cod' => '', 'historico' => mb_substr($fornecedor . ($obs !== '' ? ' · ' . strtok($obs, "\n") : ''), 0, 160),
                     'pessoa' => $fornecedor, 'centro' => $centro, 'valor' => $valor, 'data' => $data, 'pago' => false, 'data_pago' => '', 'valor_pago' => 0,
-                    'serie' => '', 'parcela' => 0, 'parcelas' => 0, 'transf' => '', 'origem' => 'diario', 'unidade' => $sede, 'setor' => $setor, 'obs' => $obs,
+                    'serie' => '', 'parcela' => 0, 'parcelas' => 0, 'transf' => '', 'origem' => 'diario', 'unidade' => $sede, 'setor' => $setor, 'obs' => $obs, 'pix' => $pix,
                     'criado_por' => $usuario['nome'], 'criado_login' => $usuario['login'], 'criado_em' => date('Y-m-d H:i:s')] + ($anexo ? ['anexo' => $anexo] : []);
             });
             dh_notificar('caixa', '💸', 'Novo pagamento: ' . $fornecedor . ' · ' . dh_moeda($valor),
-                trim((DH_CAIXA_UNIDADES[$sede] ?? '') . ' · ' . ($setor !== '' ? $setor . ' · ' : '') . 'pedido por ' . $usuario['nome'] . ($data !== date('Y-m-d') ? ' · para ' . date('d/m', strtotime($data)) : '') . ($obs !== '' ? ' · ' . $obs : '')),
+                trim((DH_CAIXA_UNIDADES[$sede] ?? '') . ' · ' . ($setor !== '' ? $setor . ' · ' : '') . 'pedido por ' . $usuario['nome'] . ($data !== date('Y-m-d') ? ' · para ' . date('d/m', strtotime($data)) : '') . ($pix !== '' ? ' · PIX ' . $pix : '') . ($obs !== '' ? ' · ' . $obs : '')),
                 './?acao=pagamentos#p-' . $id, $usuario['login'], [], 'pagamento_novo');
             ir('./?acao=pagamentos', 'Pedido enviado ao financeiro: ' . $fornecedor . ', ' . dh_moeda($valor) . '.');
 
@@ -243,6 +244,12 @@ function pagamentos_tela(string $tela): bool
     $mapa = $pagar ? dh_caixa_plano_mapa($c) : [];
     $ultimo = $pagar && !$pagos ? dh_caixa_ultimo_por_pessoa($c) : [];
     $fornecedores = dh_caixa_fornecedores($c);
+    $pixes = [];
+    foreach ($todos as $l) {
+        if (($l['pix'] ?? '') !== '') {
+            $pixes[mb_strtoupper(trim($l['pessoa']))] = $l['pix'];
+        }
+    }
     $contaPadrao = $pagar ? dh_caixa_conta_diario($c) : '';
     $meuSetor = '';
     foreach (array_reverse($todos) as $l) {
@@ -263,17 +270,15 @@ function pagamentos_tela(string $tela): bool
           <label>Para quem (fornecedor) <input name="fornecedor" required maxlength="80" list="pg-fornecedores" autocomplete="off" placeholder="Ex.: Distribuidora de gelo"></label>
           <datalist id="pg-fornecedores"><?php foreach ($fornecedores as $x): ?><option value="<?= e($x) ?>"><?php endforeach; ?></datalist>
           <label>Valor (R$) <input name="valor" required inputmode="decimal" placeholder="0,00" autocomplete="off" class="pg-valor"></label>
+          <label>Chave PIX <small>(opcional)</small><input name="pix" id="pg-pix" maxlength="120" autocomplete="off" placeholder="Ex.: 85 99999-0000, CPF, CNPJ ou e-mail"></label>
           <fieldset class="pg-sede"><legend>Sede</legend>
             <?php foreach (DH_CAIXA_UNIDADES as $k => $rot): ?><label class="pg-sede-op"><input type="radio" name="unidade" value="<?= e($k) ?>" <?= $k === 'aldeota' ? 'checked' : '' ?>> <?= e($rot) ?></label><?php endforeach; ?>
           </fieldset>
           <label>Setor
             <select name="setor"><option value="">—</option><?php foreach ($centros as $x): if (mb_strtoupper($x) === 'GERAL') { continue; } ?><option <?= $meuSetor === $x ? 'selected' : '' ?>><?= e($x) ?></option><?php endforeach; ?><option value="Outro" <?= $meuSetor === 'Outro' ? 'selected' : '' ?>>Outro</option></select></label>
-          <details class="pg-mais">
-            <summary>Mais detalhes (PIX, boleto, data) <small>— opcional</small></summary>
-            <label>Chave PIX, dados do boleto ou o que é <textarea name="obs" rows="3" maxlength="500" placeholder="Ex.: PIX 85 99999-0000 · 20 sacos de gelo"></textarea></label>
-            <label>📷 Foto do boleto ou da nota <input type="file" name="anexo" accept="image/*,application/pdf"></label>
-            <label>Pagar até <input type="date" name="data" value="<?= e($hoje) ?>"></label>
-          </details>
+          <label>Observação <small>(opcional: o que é, dados do boleto…)</small><textarea name="obs" rows="3" maxlength="500" placeholder="Ex.: 5 diárias · 20 sacos de gelo"></textarea></label>
+          <label>📷 Foto do boleto ou da nota <small>(opcional)</small><input type="file" name="anexo" accept="image/*,application/pdf"></label>
+          <label>Pagar até <input type="date" name="data" value="<?= e($hoje) ?>"></label>
           <div class="barra-salvar"><button class="btn primario largo">Enviar para o financeiro</button></div>
         </form>
       </details>
@@ -310,6 +315,7 @@ function pagamentos_tela(string $tela): bool
                 <strong><?= e($l['pessoa']) ?></strong>
                 <span><?= ($u = DH_CAIXA_UNIDADES[dh_caixa_unidade_lanc($c, $l)] ?? '') !== '' ? '🏠 ' . e($u) . ' · ' : '' ?><?= $l['setor'] !== '' ? '📍 ' . e($l['setor']) . ' · ' : '' ?>pedido por <?= e($l['criado_por'] ?: '?') ?><?= $l['criado_em'] !== '' ? ' em ' . e(date('d/m H:i', strtotime($l['criado_em']))) : '' ?></span>
                 <?php if (!$pagos): ?><span class="pg-prazo"><?= $atrasado ? '🔴 Era para ' . e(date('d/m', strtotime($l['data']))) : ($l['data'] === $hoje ? 'Pagar hoje' : 'Pagar até ' . e(date('d/m', strtotime($l['data'])))) ?></span><?php endif; ?>
+                <?php if (($l['pix'] ?? '') !== '' && !$pagos): ?><button type="button" class="btn secundario pg-copiar" data-copiar="<?= e($l['pix']) ?>">📋 Copiar PIX: <b><?= e($l['pix']) ?></b></button><?php elseif (($l['pix'] ?? '') !== ''): ?><small>PIX: <?= e($l['pix']) ?></small><?php endif; ?>
                 <?php if ($l['obs'] !== ''): ?><small class="pg-obs"><?= nl2br(e($l['obs'])) ?></small><?php endif; ?>
                 <?php if ($pagos): ?><small>✅ Pago em <?= e(date('d/m', strtotime($l['data_pago']))) ?> por <?= e($l['pago_por'] ?? $l['alterado_por'] ?? '') ?><?= $pagar ? ' · ' . e($conta['nome'] ?? '?') . ' · ' . e(dh_caixa_nome_cod($c, $l['cod'])) . ($l['centro'] !== '' ? ' · ' . e($l['centro']) : '') : '' ?></small><?php endif; ?>
                 <?php if (($pagar || $meu) && (!empty($l['anexo']) || !empty($l['comprovante']))): ?>
@@ -366,6 +372,27 @@ function pagamentos_tela(string $tela): bool
       </ul>
       <script>
       (function () {
+        // 📋 Copiar a chave PIX com um toque
+        function copiar(t) {
+          if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+          var a = document.createElement('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.position = 'fixed'; a.style.opacity = '0';
+          document.body.appendChild(a); a.select(); var ok = document.execCommand('copy'); a.remove();
+          return ok ? Promise.resolve() : Promise.reject();
+        }
+        document.querySelectorAll('[data-copiar]').forEach(function (b) {
+          var orig = b.innerHTML;
+          b.addEventListener('click', function () {
+            copiar(b.dataset.copiar).then(function () { b.innerHTML = '✅ Chave copiada! Cole no app do banco'; b.classList.add('copiado'); },
+              function () { b.innerHTML = 'Não deu para copiar. Segure o dedo na chave: <b>' + b.dataset.copiar.replace(/</g, '&lt;') + '</b>'; });
+            setTimeout(function () { b.innerHTML = orig; b.classList.remove('copiado'); }, 4000);
+          });
+        });
+        // Fornecedor que já recebeu por PIX: a chave da última vez já vem preenchida
+        var pixes = <?= json_encode($pixes, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>, forn = document.querySelector('.pg-form [name=fornecedor]'), campoPix = document.getElementById('pg-pix');
+        if (forn && campoPix) forn.addEventListener('change', function () {
+          var k = forn.value.trim().toUpperCase();
+          if (!campoPix.value && pixes[k]) campoPix.value = pixes[k];
+        });
         // Toque duplo no botão não manda o pedido duas vezes
         document.querySelectorAll('.pg-form, .pg-baixa form, .pg-anexar').forEach(function (f) {
           f.addEventListener('submit', function (ev) {
