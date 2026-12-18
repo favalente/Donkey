@@ -205,6 +205,8 @@ function pagamentos_acao(string $acao): bool
                 $n = array_intersect_key($o, array_flip(['tipo', 'historico', 'pessoa', 'centro', 'valor', 'unidade', 'setor', 'obs', 'pix'])) + ['setor' => '', 'obs' => '', 'pix' => ''];
                 $c['lancamentos'][] = $n + ['id' => $novoId, 'conta' => '', 'cod' => '', 'data' => date('Y-m-d'), 'pago' => false, 'data_pago' => '', 'valor_pago' => 0,
                     'serie' => '', 'parcela' => 0, 'parcelas' => 0, 'transf' => '', 'origem' => 'diario', 'duplicado_de' => $id,
+                    // Na baixa já vêm a conta e a categoria do pagamento original (o centro de custo vai junto acima)
+                    'sug_conta' => (string) ($o['conta'] ?? ''), 'sug_cod' => (string) ($o['cod'] ?? ''),
                     'criado_por' => $usuario['nome'], 'criado_login' => $usuario['login'], 'criado_em' => date('Y-m-d H:i:s')];
                 return $n;
             });
@@ -356,6 +358,13 @@ function pagamentos_tela(string $tela): bool
             $sug = $ultimo[dh_caixa_nome_chave($l['pessoa'])] ?? [];
             $contaSel = isset($sug['conta']) && dh_caixa_conta($c, $sug['conta']) && !empty(dh_caixa_conta($c, $sug['conta'])['ativa']) ? $sug['conta'] : $contaPadrao;
             $codSel = $sug['cod'] ?? '';
+            // Pedido duplicado: conta e categoria do pagamento que foi copiado
+            if (($l['sug_conta'] ?? '') !== '' && !empty(dh_caixa_conta($c, $l['sug_conta'])['ativa'])) {
+                $contaSel = $l['sug_conta'];
+            }
+            if (($l['sug_cod'] ?? '') !== '' && isset($folhas[$l['sug_cod']])) {
+                $codSel = $l['sug_cod'];
+            }
             $centroSel = $l['centro'] !== '' ? $l['centro'] : ($sug['centro'] ?? '');
             $conta = $pagos ? dh_caixa_conta($c, $l['conta']) : null;
         ?>
