@@ -1309,3 +1309,6 @@ h3 small { font-weight: 400; color: var(--muted); }
 .pg-sede-op:has(input:checked) { border-color: var(--amber); background: var(--caixa); }
 .pg-copiar { min-height: 48px; margin: 6px 0 2px; justify-self: start; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .pg-copiar.copiado { border-color: var(--ok, #2e7d32); color: var(--ok, #2e7d32); }
+.pg-busca { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.pg-busca input[type=search] { flex: 1 1 200px; min-width: 0; min-height: 48px; margin: 0; font-size: 1.05rem; }
+.pg-busca .btn { min-height: 48px; }

@@ -185,6 +185,34 @@ function pagamentos_acao(string $acao): bool
             });
             ir('./?acao=pagamentos', $nome . ': voltou para "Para pagar".');
 
+        case 'pagamentos-duplicar':
+            // Pagamento que se repete: um pedido novo igual (fornecedor, valor, PIX, sede, setor, observação) para hoje
+            exigir_post();
+            if (!pode('pagamentos') && !pode('caixa')) {
+                exigir('pagamentos');
+            }
+            $id = (string) ($_POST['id'] ?? '');
+            $novoId = dh_id_novo('l');
+            $n = dh_caixa_alterar(function (array &$c) use ($id, $novoId, $usuario) {
+                $i = dh_caixa_indice($c, $id);
+                $o = $i !== null ? $c['lancamentos'][$i] : null;
+                if (!$o || ($o['origem'] ?? '') !== 'diario') {
+                    throw new RuntimeException('Esse pedido não existe mais.');
+                }
+                if (!pagamentos_pode_pagar() && ($o['criado_login'] ?? '') !== $usuario['login']) {
+                    throw new RuntimeException('Só quem fez o pedido ou o financeiro pode duplicar.');
+                }
+                $n = array_intersect_key($o, array_flip(['tipo', 'historico', 'pessoa', 'centro', 'valor', 'unidade', 'setor', 'obs', 'pix'])) + ['setor' => '', 'obs' => '', 'pix' => ''];
+                $c['lancamentos'][] = $n + ['id' => $novoId, 'conta' => '', 'cod' => '', 'data' => date('Y-m-d'), 'pago' => false, 'data_pago' => '', 'valor_pago' => 0,
+                    'serie' => '', 'parcela' => 0, 'parcelas' => 0, 'transf' => '', 'origem' => 'diario', 'duplicado_de' => $id,
+                    'criado_por' => $usuario['nome'], 'criado_login' => $usuario['login'], 'criado_em' => date('Y-m-d H:i:s')];
+                return $n;
+            });
+            dh_notificar('caixa', '💸', 'Novo pagamento: ' . $n['pessoa'] . ' · ' . dh_moeda((float) $n['valor']),
+                trim((DH_CAIXA_UNIDADES[$n['unidade'] ?? ''] ?? '') . ' · ' . ($n['setor'] !== '' ? $n['setor'] . ' · ' : '') . 'pedido por ' . $usuario['nome'] . ($n['pix'] !== '' ? ' · PIX ' . $n['pix'] : '') . ($n['obs'] !== '' ? ' · ' . $n['obs'] : '')),
+                './?acao=pagamentos#p-' . $novoId, $usuario['login'], [], 'pagamento_novo');
+            ir('./?acao=pagamentos#p-' . $novoId, 'Pedido duplicado: ' . $n['pessoa'] . ', ' . dh_moeda((float) $n['valor']) . '. Já está em "Para pagar".');
+
         case 'pagamentos-apagar':
             // O pedido vai para os Apagados do Caixa (dá para recuperar lá)
             exigir_post();
@@ -223,7 +251,22 @@ function pagamentos_tela(string $tela): bool
     $todos = dh_caixa_diarios($c);
     $pend = array_values(array_filter($todos, fn($l) => empty($l['pago'])));
     usort($pend, fn($a, $b) => [$a['data'], $a['criado_em'] ?? ''] <=> [$b['data'], $b['criado_em'] ?? '']);
-    $desde = date('Y-m-d', strtotime('-45 days'));
+    // Busca pelo nome (cada palavra precisa aparecer; nos pagos, procura em todo o histórico)
+    $busca = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 60);
+    $palavras = array_filter(explode(' ', trim(preg_replace('/[^a-z0-9]+/', ' ', dh_sem_acento($busca)))));
+    $acha = function (array $l) use ($palavras) {
+        $t = ' ' . preg_replace('/[^a-z0-9]+/', ' ', dh_sem_acento(implode(' ', [$l['pessoa'] ?? '', $l['obs'] ?? '', $l['pix'] ?? '', $l['setor'] ?? '', $l['criado_por'] ?? '']))) . ' ';
+        foreach ($palavras as $p) {
+            if (!str_contains($t, $p)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if ($palavras) {
+        $todos = array_filter($todos, $acha);
+    }
+    $desde = $palavras ? '0000-00-00' : date('Y-m-d', strtotime('-45 days'));
     $feitos = array_values(array_filter($todos, fn($l) => !empty($l['pago']) && $l['data_pago'] >= $desde));
     usort($feitos, fn($a, $b) => [$b['data_pago'], $b['alterado_em'] ?? ''] <=> [$a['data_pago'], $a['alterado_em'] ?? '']);
     // Filtro por sede (fica guardado enquanto navega)
@@ -290,13 +333,20 @@ function pagamentos_tela(string $tela): bool
         <a href="./?acao=pagamentos<?= $pagos ? '&amp;ver=pagos' : '' ?>&amp;sede=" class="<?= $sedeF === '' ? 'ativo' : '' ?>">Todas as sedes <small><?= $nSede('', $pendTodos) ?></small></a>
         <?php foreach (DH_CAIXA_UNIDADES as $k => $rot): ?><a href="./?acao=pagamentos<?= $pagos ? '&amp;ver=pagos' : '' ?>&amp;sede=<?= e($k) ?>" class="<?= $sedeF === $k ? 'ativo' : '' ?>"><?= e($rot) ?> <small><?= $nSede($k, $pendTodos) ?></small></a><?php endforeach; ?>
       </p>
+      <form method="get" action="./" class="pg-busca" role="search">
+        <input type="hidden" name="acao" value="pagamentos"><?php if ($pagos): ?><input type="hidden" name="ver" value="pagos"><?php endif; ?>
+        <input type="search" name="q" value="<?= e($busca) ?>" placeholder="🔎 Procurar pelo nome (ex.: Pablo)" aria-label="Procurar pagamento pelo nome" autocomplete="off">
+        <button class="btn secundario">Procurar</button>
+        <?php if ($busca !== ''): ?><a class="btn secundario" href="./?acao=pagamentos<?= $pagos ? '&amp;ver=pagos' : '' ?>">Limpar</a><?php endif; ?>
+      </form>
+      <?php if ($busca !== ''): ?><p class="dica">Mostrando só o que tem "<b><?= e($busca) ?></b>"<?= $pagos ? ', de todo o histórico' : '' ?>.</p><?php endif; ?>
       <div class="abas">
-        <a href="./?acao=pagamentos" class="<?= !$pagos ? 'ativo' : '' ?>">⏳ Para pagar <small><?= count($pend) ?></small></a>
-        <a href="./?acao=pagamentos&amp;ver=pagos" class="<?= $pagos ? 'ativo' : '' ?>">✅ Pagos <small><?= count($feitos) ?></small></a>
+        <a href="./?acao=pagamentos<?= $busca !== '' ? '&amp;q=' . e(rawurlencode($busca)) : '' ?>" class="<?= !$pagos ? 'ativo' : '' ?>">⏳ Para pagar <small><?= count($pend) ?></small></a>
+        <a href="./?acao=pagamentos&amp;ver=pagos<?= $busca !== '' ? '&amp;q=' . e(rawurlencode($busca)) : '' ?>" class="<?= $pagos ? 'ativo' : '' ?>">✅ Pagos <small><?= count($feitos) ?></small></a>
       </div>
       <?php if (!$pagos && $pend): ?><p class="pg-total">Total para pagar: <b><?= e(dh_moeda($totalPend)) ?></b></p><?php endif; ?>
-      <?php if (!$lista): ?><p class="dica"><?= $pagos ? 'Nenhum pagamento feito nos últimos 45 dias.' : 'Nada para pagar agora. 🎉' ?></p><?php endif; ?>
-      <?php if ($pagos && $lista): ?><p class="dica">Pagamentos dos últimos 45 dias. Os mais antigos ficam no Caixa → Lançamentos.</p><?php endif; ?>
+      <?php if (!$lista): ?><p class="dica"><?= $busca !== '' ? 'Nenhum pagamento com esse nome aqui.' : ($pagos ? 'Nenhum pagamento feito nos últimos 45 dias.' : 'Nada para pagar agora. 🎉') ?></p><?php endif; ?>
+      <?php if ($pagos && $lista && $busca === ''): ?><p class="dica">Pagamentos dos últimos 45 dias. Os mais antigos ficam no Caixa → Lançamentos.</p><?php endif; ?>
 
       <ul class="pg-lista">
         <?php foreach ($lista as $l):
@@ -359,6 +409,9 @@ function pagamentos_tela(string $tela): bool
               <?php if ($pagar && $pagos && empty($l['comprovante'])): ?>
                 <form method="post" action="./?acao=pagamentos-comprovante" enctype="multipart/form-data" class="pg-anexar" data-reduzir-fotos><?= $csrf ?><input type="hidden" name="id" value="<?= e($l['id']) ?>">
                   <label>🧾 Anexar comprovante <input type="file" name="comprovante" accept="image/*,application/pdf" required></label><button class="btn secundario">Enviar comprovante</button></form>
+              <?php endif; ?>
+              <?php if ($pagos && ($pagar || $meu)): ?>
+                <form method="post" action="./?acao=pagamentos-duplicar" onsubmit="return confirm(<?= e(json_encode('Fazer um pedido novo igual a este (' . $l['pessoa'] . ', ' . dh_moeda((float) $l['valor_pago']) . ') para pagar hoje?', JSON_UNESCAPED_UNICODE)) ?>);"><?= $csrf ?><input type="hidden" name="id" value="<?= e($l['id']) ?>"><button class="btn primario">⧉ Duplicar (pagar de novo)</button></form>
               <?php endif; ?>
               <?php if ($pagar && $pagos): ?>
                 <form method="post" action="./?acao=pagamentos-desfazer" onsubmit="return confirm('Voltar este pagamento para &quot;Para pagar&quot;?');"><?= $csrf ?><input type="hidden" name="id" value="<?= e($l['id']) ?>"><button class="btn secundario">↩ Desfazer pagamento</button></form>
