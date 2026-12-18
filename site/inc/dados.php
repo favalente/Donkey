@@ -50,6 +50,9 @@ function dh_carregar(): array
     if ($arq === DH_ARQ_DADOS && empty($dados['migracoes']['xmenu_duplicadas_2026'])) {
         $dados = dh_xmenu_juntar_duplicadas($dados);
     }
+    if ($arq === DH_ARQ_DADOS && empty($dados['migracoes']['severinas_volta_2026'])) {
+        $dados = dh_cervejas_severinas_volta($dados);
+    }
     if ($arq === DH_ARQ_DADOS && empty($dados['migracoes']['strawberry_fora_delivery'])) {
         // A Strawberry Fields Forever não está disponível para o chope delivery (uma vez só; depois é pelo cadastro)
         foreach ($dados['cervejas'] as $i => $c) {
@@ -155,6 +158,36 @@ function dh_receitas_cru(): ?array
 {
     $r = json_decode((string) @file_get_contents(DH_RAIZ . '/dados/receitas.json'), true);
     return is_array($r) && isset($r['receitas']) ? $r : null;
+}
+
+// As Severina Sour de Caju, Acerola e Goiaba (do cadastro inicial do site) sumiram do cadastro: voltam,
+// uma vez só, com o mesmo código (as receitas e os cadernos ligados a elas voltam a aparecer junto)
+function dh_cervejas_severinas_volta(array $dados): array
+{
+    $iniciais = json_decode((string) @file_get_contents(DH_ARQ_INICIAL), true)['cervejas'] ?? [];
+    foreach (['caju', 'acerola', 'goiaba'] as $fruta) {
+        $id = 'severina-sour-' . $fruta;
+        $existe = false;
+        foreach ($dados['cervejas'] as $c) {
+            $t = dh_slug((string) $c['nome']) . ' ' . dh_slug((string) ($c['nome_xmenu'] ?? ''));
+            if ($c['id'] === $id || (str_contains($t, 'severina') && str_contains($t, $fruta))) {
+                $existe = true;
+            }
+        }
+        foreach ($existe ? [] : $iniciais as $c) {
+            if ($c['id'] === $id) {
+                $dados['cervejas'][] = $c + ['nome_xmenu' => mb_strtoupper($c['nome'], 'UTF-8'), 'categoria' => 1];
+            }
+        }
+    }
+    usort($dados['cervejas'], fn($a, $b) => strcasecmp(dh_slug($a['nome']), dh_slug($b['nome'])));
+    $dados['migracoes']['severinas_volta_2026'] = date('c');
+    try {
+        dh_salvar($dados);
+    } catch (RuntimeException $e) {
+        // tenta de novo na próxima leitura
+    }
+    return $dados;
 }
 
 // Variações enviadas em out/2026 (uma vez só): Peste Negra Toffee e Carvalho (mesmo rótulo da Peste
