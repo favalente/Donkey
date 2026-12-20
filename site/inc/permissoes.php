@@ -33,6 +33,7 @@ const DH_PERMISSOES = [
     'caixa' => ['admin', 'financeiro'],
     // Pedir pagamento do dia (fornecedor e valor): toda a equipe; pagar é de quem tem o Caixa
     'pagamentos' => ['admin', 'financeiro', 'designer', 'barman', 'cervejaria', 'chegada', 'manutencao'],
+    'bingo' => ['admin', 'financeiro'],
     'usuarios' => ['admin'],
     'importar' => ['admin'],
 ];
@@ -63,6 +64,7 @@ const DH_ABAS = [
     'brassagem' => ['Brassagem', 'tanques e cadernos'],
     'receitas' => ['Receitas', ''],
     'galeria' => ['Galeria', 'fotos do site'],
+    'bingo' => ['Bingo', 'sorteio das bolas do bingo da confraternização'],
 ];
 
 function dh_usuario_pode(array $usuario, string $permissao): bool
