@@ -191,9 +191,15 @@ function bingo_tela(string $tela): bool
       <?php endif; ?>
 
       <script>
+      (function () { // ao sortear (ou qualquer botão desta aba), a tela volta no mesmo lugar
+        var K = 'dh-bingo-y';
+        try { var y = sessionStorage.getItem(K); if (y !== null) { sessionStorage.removeItem(K); history.scrollRestoration = 'manual'; window.scrollTo(0, +y); } } catch (e) {}
+        window.dhBingoGuardarY = function () { try { sessionStorage.setItem(K, String(window.scrollY)); } catch (e) {} };
+        document.addEventListener('submit', window.dhBingoGuardarY, true);
+      })();
       (function () { // contagem de quanto tempo as pedras ficam nos celulares
         var r = document.getElementById('bg-resta'); if (!r) return;
-        var n = +r.textContent, t = setInterval(function () { n--; if (n <= 0) { clearInterval(t); location.replace('./?acao=bingo'); } else r.textContent = n; }, 1000);
+        var n = +r.textContent, t = setInterval(function () { n--; if (n <= 0) { clearInterval(t); window.dhBingoGuardarY(); location.replace('./?acao=bingo'); } else r.textContent = n; }, 1000);
       })();
       (function () {
         var voz = document.getElementById('bg-voz');
