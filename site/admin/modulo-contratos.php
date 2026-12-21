@@ -67,11 +67,18 @@ function dh_contrato_ler_form(string $tipo, array $p): array
     return $f;
 }
 
+// Lista de onde o contrato aparece: eventos no pub têm aba própria; o resto (chope) fica em Contratos
+function dh_contrato_lista_url(array $k): string
+{
+    return ($k['tipo'] ?? '') === 'evento' ? './?acao=eventos-pub' : './?acao=contratos';
+}
+
 function contratos_acao(string $acao): bool
 {
     global $usuario, $usuarios, $telaErro;
     switch ($acao) {
         case 'contratos':
+        case 'eventos-pub':
         case 'contrato':
         case 'contratos-config':
         case 'contratos-cupons':
@@ -456,7 +463,7 @@ function contratos_acao(string $acao): bool
             if ($i === null || $c['contratos'][$i]['status'] !== 'enviado') {
                 throw new RuntimeException('Contrato não disponível.');
             }
-            $telaErro = ($_POST['volta'] ?? '') === 'lista' ? 'contratos' : 'contrato';
+            $telaErro = ($_POST['volta'] ?? '') === 'lista' ? ($c['contratos'][$i]['tipo'] === 'evento' ? 'eventos-pub' : 'contratos') : 'contrato';
             $k = $c['contratos'][$i];
             $ok = dh_email($k['campos']['contratante_email'], 'Contrato para assinatura nº ' . $k['numero'] . ' · Donkey Head Cervejaria',
                 '<p>Olá, ' . e($k['campos']['contratante_nome']) . '!</p><p>Segue o contrato nº <b>' . e($k['numero']) . '</b> (' . e(DH_CONTRATO_TIPOS[$k['tipo']]) . ') para leitura e assinatura eletrônica:</p>'
@@ -464,7 +471,7 @@ function contratos_acao(string $acao): bool
             if (!$ok) {
                 throw new RuntimeException('O e-mail para ' . $k['campos']['contratante_email'] . ' não saiu: ' . $erroEmail . ' Mande o link pelo WhatsApp e confira em Contratos → Configurações.');
             }
-            ir(($_POST['volta'] ?? '') === 'lista' ? './?acao=contratos' : './?acao=contrato&id=' . $k['id'], '✉️ E-mail com o link do contrato nº ' . $k['numero'] . ' enviado para ' . $k['campos']['contratante_email'] . '. Peça para o cliente conferir também o spam.');
+            ir(($_POST['volta'] ?? '') === 'lista' ? dh_contrato_lista_url($k) : './?acao=contrato&id=' . $k['id'], '✉️ E-mail com o link do contrato nº ' . $k['numero'] . ' enviado para ' . $k['campos']['contratante_email'] . '. Peça para o cliente conferir também o spam.');
 
         case 'contrato-reenviar-copia':
             // Reenvia a cópia do contrato assinado para contato@ e a lista de cópia das Configurações
@@ -483,7 +490,7 @@ function contratos_acao(string $acao): bool
                 throw new RuntimeException('A cópia não saiu para ' . implode(', ', array_map(fn($e, $m) => "$e ($m)", array_keys($falhas), $falhas)) . '.'
                     . (count($falhas) < count($para) ? ' Para os outros e-mails, saiu.' : ''));
             }
-            ir(($_POST['volta'] ?? '') === 'lista' ? './?acao=contratos' : './?acao=contrato&id=' . $k['id'], '✉️ Cópia do contrato nº ' . $k['numero'] . ' reenviada para ' . implode(', ', $para) . '.');
+            ir(($_POST['volta'] ?? '') === 'lista' ? dh_contrato_lista_url($k) : './?acao=contrato&id=' . $k['id'], '✉️ Cópia do contrato nº ' . $k['numero'] . ' reenviada para ' . implode(', ', $para) . '.');
 
         case 'contrato-cancelar':
             exigir_post();
@@ -495,10 +502,11 @@ function contratos_acao(string $acao): bool
             }
             // Rascunho que já teve número (contrato em edição) é cancelado, não apagado
             if (in_array($c['contratos'][$i]['status'], ['rascunho', 'preenchimento', 'consulta'], true) && $c['contratos'][$i]['numero'] === '') {
+                $volta = dh_contrato_lista_url($c['contratos'][$i]);
                 dh_comprovante_apagar($c['contratos'][$i]['campos']['comprovante'] ?? null);
                 array_splice($c['contratos'], $i, 1);
                 dh_contratos_salvar($c);
-                ir('./?acao=contratos', 'Excluído.');
+                ir($volta, 'Excluído.');
             }
             $c['contratos'][$i]['status'] = 'cancelado';
             $c['contratos'][$i]['cancelado_em'] = date('Y-m-d H:i:s');
@@ -546,7 +554,7 @@ function contratos_acao(string $acao): bool
                 $clientes[$doc]['contratos'] = array_values(array_diff($cl['contratos'] ?? [], [$k['id']]));
             }
             dh_clientes_salvar($clientes);
-            ir('./?acao=contratos', ($k['numero'] !== '' ? 'Contrato nº ' . $k['numero'] : 'Pedido') . ' excluído.');
+            ir(dh_contrato_lista_url($k), ($k['numero'] !== '' ? 'Contrato nº ' . $k['numero'] : 'Pedido') . ' excluído.');
 
         case 'contrato-duplicar':
             exigir_post();
@@ -594,7 +602,10 @@ function contratos_tela(string $tela): bool
 {
     switch ($tela) {
         case 'contratos':
-            contratos_tela_lista();
+            contratos_tela_lista(false);
+            return true;
+        case 'eventos-pub':
+            contratos_tela_lista(true);
             return true;
         case 'contrato':
             contratos_tela_contrato();
@@ -689,11 +700,13 @@ function contratos_card(array $k): void
     <?php
 }
 
-function contratos_tela_lista(): void
+// $eventos = true: aba "Eventos No Pub" (só eventos); false: aba Contratos (só chope)
+function contratos_tela_lista(bool $eventos = false): void
 {
     $c = dh_contratos();
+    $base = $eventos ? './?acao=eventos-pub' : './?acao=contratos';
     // Pedidos abertos pelo site e ainda não preenchidos não aparecem (podem nunca virar pedido)
-    $lista = array_reverse(array_values(array_filter($c['contratos'], fn($k) => !(($k['origem'] ?? '') === 'site' && $k['status'] === 'preenchimento'))));
+    $lista = array_reverse(array_values(array_filter($c['contratos'], fn($k) => ($k['tipo'] === 'evento') === $eventos && !(($k['origem'] ?? '') === 'site' && $k['status'] === 'preenchimento'))));
     // Em andamento: evento/entrega de hoje em diante (ou ainda sem data). Encerrados: data já passou ou cancelado.
     $hoje = date('Y-m-d');
     $encerrado = fn($k) => $k['status'] === 'cancelado' || (($d = dh_contrato_data_evento($k)) !== '' && $d < $hoje);
@@ -704,35 +717,42 @@ function contratos_tela_lista(): void
     usort($andamento, fn($a, $b) => [dh_contrato_data_evento($a) ?: '9999', $b['criado_em'] ?? ''] <=> [dh_contrato_data_evento($b) ?: '9999', $a['criado_em'] ?? '']);
     usort($encerrados, fn($a, $b) => (dh_contrato_data_evento($b) ?: '') <=> (dh_contrato_data_evento($a) ?: ''));
     ?>
-      <div class="titulo-acao"><h1>Contratos</h1></div>
+      <div class="titulo-acao"><h1><?= $eventos ? '🎉 Eventos No Pub' : 'Contratos de chope' ?></h1></div>
       <?php if (empty($c['config']['representante_cpf'])): ?>
         <p class="aviso">Primeiro passo: <a href="./?acao=contratos-config">informe o nome e o CPF de quem assina pela Donkey</a>.</p>
       <?php endif; ?>
-      <?php contratos_calendario($c); ?>
+      <?php contratos_calendario($c, $eventos); ?>
       <div class="novo-contrato">
-        <a class="btn primario largo" href="./?acao=contrato&tipo=pedido">+ Pedido de chope <small>(o cliente preenche)</small></a>
-        <a class="btn primario largo" href="./?acao=contrato&tipo=evento&cliente=1">+ Evento corporativo no pub <small>(o cliente preenche)</small></a>
-        <?php foreach (DH_CONTRATO_TIPOS as $t => $rot): ?>
+        <?php if ($eventos): ?>
+          <a class="btn primario largo" href="./?acao=contrato&tipo=evento&cliente=1">+ Evento corporativo no pub <small>(o cliente preenche)</small></a>
+        <?php else: ?>
+          <a class="btn primario largo" href="./?acao=contrato&tipo=pedido">+ Pedido de chope <small>(o cliente preenche)</small></a>
+        <?php endif; ?>
+        <?php foreach (DH_CONTRATO_TIPOS as $t => $rot): if (($t === 'evento') !== $eventos) continue; ?>
           <a class="btn secundario largo" href="./?acao=contrato&tipo=<?= $t ?>">+ <?= e($rot) ?> <small>(eu preencho)</small></a>
         <?php endforeach; ?>
       </div>
       <div class="abas abas-contratos">
-        <a href="./?acao=contratos" class="<?= $ver === 'andamento' ? 'ativo' : '' ?>">Em andamento <small><?= count($andamento) ?></small></a>
-        <a href="./?acao=contratos&amp;ver=encerrados" class="<?= $ver === 'encerrados' ? 'ativo' : '' ?>">Encerrados <small><?= count($encerrados) ?></small></a>
+        <a href="<?= $base ?>" class="<?= $ver === 'andamento' ? 'ativo' : '' ?>">Em andamento <small><?= count($andamento) ?></small></a>
+        <a href="<?= $base ?>&amp;ver=encerrados" class="<?= $ver === 'encerrados' ? 'ativo' : '' ?>">Encerrados <small><?= count($encerrados) ?></small></a>
       </div>
       <?php $mostrar = $ver === 'encerrados' ? $encerrados : $andamento; ?>
-      <?php if (!$mostrar): ?><p class="dica"><?= $ver === 'encerrados' ? 'Nenhum contrato encerrado ainda.' : 'Nenhum contrato em andamento.' ?></p><?php endif; ?>
-      <?php if ($ver === 'encerrados' && $mostrar): ?><p class="dica">Eventos e entregas que já passaram, e os cancelados.</p><?php endif; ?>
+      <?php if (!$mostrar): ?><p class="dica"><?= $eventos ? ($ver === 'encerrados' ? 'Nenhum evento encerrado ainda.' : 'Nenhum evento em andamento.') : ($ver === 'encerrados' ? 'Nenhum contrato encerrado ainda.' : 'Nenhum contrato em andamento.') ?></p><?php endif; ?>
+      <?php if ($ver === 'encerrados' && $mostrar): ?><p class="dica"><?= $eventos ? 'Eventos que já passaram, e os cancelados.' : 'Entregas que já passaram, e os cancelados.' ?></p><?php endif; ?>
       <div class="cards-contrato">
         <?php foreach ($mostrar as $k): contratos_card($k); endforeach; ?>
       </div>
-      <p class="botoes-link"><a class="voltar" href="./?acao=produtos">🧾 Produtos e preços</a> <a class="voltar" href="./?acao=contratos-cupons">🏷 Cupons de desconto</a> <a class="voltar" href="./?acao=contratos-config">⚙ Configurações dos contratos</a> <a class="voltar" href="./?acao=entregas">🚚 Chope Delivery (o que a cervejaria vê)</a></p>
+      <?php if ($eventos): ?>
+        <p class="botoes-link"><a class="voltar" href="./?acao=contratos-config">⚙ Configurações dos contratos</a> <a class="voltar" href="./?acao=contratos">🍺 Contratos de chope</a></p>
+      <?php else: ?>
+        <p class="botoes-link"><a class="voltar" href="./?acao=produtos">🧾 Produtos e preços</a> <a class="voltar" href="./?acao=contratos-cupons">🏷 Cupons de desconto</a> <a class="voltar" href="./?acao=contratos-config">⚙ Configurações dos contratos</a> <a class="voltar" href="./?acao=entregas">🚚 Chope Delivery (o que a cervejaria vê)</a> <a class="voltar" href="./?acao=eventos-pub">🎉 Eventos No Pub</a></p>
+      <?php endif; ?>
     <?php
 }
 
 // Calendário do mês com os eventos e entregas de chope (contratos e pedidos não cancelados),
 // na cor da situação: tocar abre o contrato
-function contratos_calendario(array $c): void
+function contratos_calendario(array $c, bool $eventos = false): void
 {
     $mes = dh_mes_param();
     $ini = $mes . '-01';
@@ -741,20 +761,20 @@ function contratos_calendario(array $c): void
     $porDia = [];
     foreach ($c['contratos'] as $k) {
         $d = dh_contrato_data_evento($k);
-        if ($d === '' || $d < $ini || $d > $fim || $k['status'] === 'cancelado' || (($k['origem'] ?? '') === 'site' && $k['status'] === 'preenchimento')) {
+        if (($k['tipo'] === 'evento') !== $eventos || $d === '' || $d < $ini || $d > $fim || $k['status'] === 'cancelado' || (($k['origem'] ?? '') === 'site' && $k['status'] === 'preenchimento')) {
             continue;
         }
         $porDia[$d][] = $k;
     }
     $cor = fn($st) => $st === 'assinado' ? 'assinado' : (in_array($st, ['enviado', 'consulta'], true) ? 'aguardando' : 'preenchendo');
-    $nav = './?acao=contratos&mes=';
+    $nav = ($eventos ? './?acao=eventos-pub' : './?acao=contratos') . '&mes=';
     $ant = dh_mes_somar($mes, -1);
     $prox = dh_mes_somar($mes, 1);
     $mesAnt = DH_MESES[(int) substr($ant, 5, 2)];
     $mesProx = DH_MESES[(int) substr($prox, 5, 2)];
     ?>
       <div class="cal-admin cal-contratos">
-        <p class="cal-legenda"><span class="ct-assinado">Assinado</span> <span class="ct-aguardando">Aguardando assinatura</span> <span class="ct-preenchendo">Em preenchimento</span> · 🎉 evento · 🍺 chope</p>
+        <p class="cal-legenda"><span class="ct-assinado">Assinado</span> <span class="ct-aguardando">Aguardando assinatura</span> <span class="ct-preenchendo">Em preenchimento</span><?= $eventos ? '' : ' · 🍺 chope' ?></p>
         <?php if ($mes !== date('Y-m')): ?><p class="centro"><a class="btn secundario hoje-btn" data-manter-posicao href="<?= e($nav . date('Y-m')) ?>">Voltar para o mês atual</a></p><?php endif; ?>
         <div class="mes-nav cal-nav">
           <a class="btn mes-btn" data-mes="anterior" href="<?= e($nav . $ant) ?>" aria-label="<?= e($mesAnt) ?>">‹ <span class="mes-longo"><?= e($mesAnt) ?></span><span class="mes-curto"><?= e(mb_substr($mesAnt, 0, 3)) ?></span></a>
@@ -1048,7 +1068,7 @@ function contratos_tela_contrato(): void
         $k['campos'] = dh_contrato_ler_form($k['tipo'], $_POST);
     }
     ?>
-      <p><a class="voltar" href="./?acao=contratos">‹ Voltar para Contratos</a></p>
+      <p><a class="voltar" href="<?= dh_contrato_lista_url($k) ?>">‹ Voltar para <?= $k['tipo'] === 'evento' ? 'Eventos No Pub' : 'Contratos' ?></a></p>
       <h1><?= e(DH_CONTRATO_TIPOS[$k['tipo']]) ?></h1>
       <p><?= $k['numero'] ? 'Contrato nº <strong>' . e($k['numero']) . '</strong> · ' : '' ?><?= dh_contrato_tag($k) ?></p>
     <?php
