@@ -53,6 +53,9 @@ function dh_carregar(): array
     if ($arq === DH_ARQ_DADOS && empty($dados['migracoes']['severinas_volta_2026'])) {
         $dados = dh_cervejas_severinas_volta($dados);
     }
+    if ($arq === DH_ARQ_DADOS && empty($dados['migracoes']['premium_lager_unir'])) {
+        $dados = dh_cervejas_premium_lager_unir($dados);
+    }
     if ($arq === DH_ARQ_DADOS && empty($dados['migracoes']['strawberry_fora_delivery'])) {
         // A Strawberry Fields Forever não está disponível para o chope delivery (uma vez só; depois é pelo cadastro)
         foreach ($dados['cervejas'] as $i => $c) {
@@ -146,6 +149,80 @@ function dh_xmenu_juntar_duplicadas(array $dados): array
         }
     }
     $dados['migracoes']['xmenu_duplicadas_2026'] = date('c') . ($trocas ? ' ' . json_encode($trocas) : '');
+    try {
+        dh_salvar($dados);
+    } catch (RuntimeException $e) {
+        // tenta de novo na próxima leitura
+    }
+    return $dados;
+}
+
+// "DH Premium Lager - Puro M." e "Premium Lager" são a mesma cerveja: fica uma só, chamada "Premium Lager",
+// e as receitas, os cadernos e as torneiras da outra passam para ela (uma vez só)
+function dh_cervejas_premium_lager_unir(array $dados): array
+{
+    $chave = fn($n) => trim(preg_replace('/\b(dh|puro|m|malte)\b/', ' ', preg_replace('/[^a-z0-9]+/', ' ', strtolower(dh_sem_acento((string) $n)))));
+    $achadas = [];
+    foreach ($dados['cervejas'] as $i => $c) {
+        if (preg_replace('/\s+/', ' ', $chave($c['nome'] ?? '')) === 'premium lager') {
+            $achadas[] = $i;
+        }
+    }
+    $trocas = [];
+    if ($achadas) {
+        // Fica a que já se chama "Premium Lager" (senão a primeira)
+        $fica = $achadas[0];
+        foreach ($achadas as $i) {
+            if (mb_strtolower(trim($dados['cervejas'][$i]['nome'])) === 'premium lager') {
+                $fica = $i;
+                break;
+            }
+        }
+        foreach ($achadas as $i) {
+            if ($i === $fica) {
+                continue;
+            }
+            $o = $dados['cervejas'][$i];
+            foreach ($o as $campo => $v) { // o que faltar na que fica vem da outra
+                if ($campo !== 'id' && $campo !== 'nome' && ($dados['cervejas'][$fica][$campo] ?? '') === '' && $v !== '' && $v !== null) {
+                    $dados['cervejas'][$fica][$campo] = $v;
+                }
+            }
+            $trocas[$o['id']] = $dados['cervejas'][$fica]['id'];
+            unset($dados['cervejas'][$i]);
+        }
+        $dados['cervejas'][$fica]['nome'] = 'Premium Lager';
+        $dados['cervejas'] = array_values($dados['cervejas']);
+        foreach ($dados['torneiras'] ?? [] as $u => $lista) {
+            foreach ((array) $lista as $k => $id) {
+                if (is_string($id) && isset($trocas[$id])) {
+                    $dados['torneiras'][$u][$k] = $trocas[$id];
+                }
+            }
+        }
+        $r = dh_receitas_cru();
+        if ($r !== null && $trocas) {
+            foreach ($r['receitas'] as $k => $x) {
+                if (isset($trocas[$x['cerveja_id'] ?? ''])) {
+                    $r['receitas'][$k]['cerveja_id'] = $trocas[$x['cerveja_id']];
+                }
+            }
+            @file_put_contents(DH_RAIZ . '/dados/receitas.json', json_encode($r, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
+        }
+        // Cadernos: ligados à que fica e com o nome novo
+        $b = json_decode((string) @file_get_contents(DH_RAIZ . '/dados/brassagem.json'), true);
+        if (is_array($b) && !empty($b['lotes'])) {
+            $idFica = $dados['cervejas'][array_search('Premium Lager', array_column($dados['cervejas'], 'nome'), true)]['id'];
+            foreach ($b['lotes'] as $k => $l) {
+                if (isset($trocas[$l['cerveja_id'] ?? '']) || ($l['cerveja_id'] ?? '') === $idFica || preg_replace('/\s+/', ' ', $chave($l['cerveja'] ?? '')) === 'premium lager') {
+                    $b['lotes'][$k]['cerveja_id'] = $idFica;
+                    $b['lotes'][$k]['cerveja'] = 'Premium Lager';
+                }
+            }
+            @file_put_contents(DH_RAIZ . '/dados/brassagem.json', json_encode($b, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
+        }
+    }
+    $dados['migracoes']['premium_lager_unir'] = date('c') . ($trocas ? ' ' . json_encode($trocas) : '');
     try {
         dh_salvar($dados);
     } catch (RuntimeException $e) {
