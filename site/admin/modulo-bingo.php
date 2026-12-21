@@ -66,6 +66,76 @@ function bingo_acao(string $acao): bool
             });
             ir('./?acao=bingo', $seg === 0 ? 'As pedras ficaram escondidas nos celulares.' : ($seg === -1 ? 'Os celulares mostram as pedras até você esconder.' : 'Os celulares mostram as pedras por ' . $seg . ' segundos.'));
 
+        case 'bingo-desempate-iniciar':
+            // Desempate por pedra maior: cada ganhador tira uma pedra; as maiores levam os prêmios
+            exigir_post();
+            exigir('bingo');
+            $premios = max(1, min(20, (int) ($_POST['premios'] ?? 3)));
+            dh_bingo_alterar(function (array &$b) use ($premios) {
+                $porNum = array_column($b['cartelas'], null, 'numero');
+                $pessoas = [];
+                $vistos = [];
+                $add = function (string $nome, int $num = 0) use (&$pessoas, &$vistos) {
+                    $nome = mb_substr(trim($nome), 0, 50);
+                    $ch = $num ?: mb_strtolower(dh_sem_acento($nome));
+                    if ($nome !== '' && !isset($vistos[$ch])) {
+                        $vistos[$ch] = true;
+                        $pessoas[] = ['nome' => $nome, 'cartela' => $num, 'pedra' => 0];
+                    }
+                };
+                foreach ((array) ($_POST['cartelas'] ?? []) as $n) {
+                    if (isset($porNum[(int) $n])) {
+                        $add($porNum[(int) $n]['nome'], (int) $n);
+                    }
+                }
+                foreach (preg_split('/\R/', (string) ($_POST['outros'] ?? '')) as $linha) {
+                    $linha = trim($linha);
+                    if (preg_match('/^(n[ºo°]?\s*)?0*(\d{1,4})$/iu', $linha, $m) && isset($porNum[(int) $m[2]])) {
+                        $add($porNum[(int) $m[2]]['nome'], (int) $m[2]);
+                    } else {
+                        $add($linha);
+                    }
+                }
+                if (count($pessoas) < 2) {
+                    throw new RuntimeException('Escolha pelo menos 2 pessoas para o desempate.');
+                }
+                if (count($pessoas) > 75) {
+                    throw new RuntimeException('No máximo 75 pessoas (são 75 pedras).');
+                }
+                $b['desempate'] = ['premios' => $premios, 'pessoas' => $pessoas, 'criado_em' => date('Y-m-d H:i:s')];
+            });
+            ir('./?acao=bingo#desempate', 'Desempate pronto. Toque em "Tirar a pedra" de cada pessoa.');
+
+        case 'bingo-desempate-tirar':
+            exigir_post();
+            exigir('bingo');
+            $qual = (string) ($_POST['pessoa'] ?? '');
+            $ultimo = dh_bingo_alterar(function (array &$b) use ($qual) {
+                if (empty($b['desempate']['pessoas'])) {
+                    throw new RuntimeException('Comece o desempate primeiro.');
+                }
+                $ultimo = null;
+                foreach ($b['desempate']['pessoas'] as $i => $p) {
+                    if ($p['pedra'] || ($qual !== 'todos' && (string) $i !== $qual)) {
+                        continue;
+                    }
+                    $usadas = array_filter(array_column($b['desempate']['pessoas'], 'pedra'));
+                    $resta = array_values(array_diff(range(1, 75), $usadas));
+                    $b['desempate']['pessoas'][$i]['pedra'] = $resta[random_int(0, count($resta) - 1)];
+                    $ultimo = $i;
+                }
+                return $ultimo;
+            });
+            ir('./?acao=bingo' . ($qual !== 'todos' && $ultimo !== null ? '&tirou=' . $ultimo : '') . '#desempate');
+
+        case 'bingo-desempate-limpar':
+            exigir_post();
+            exigir('bingo');
+            dh_bingo_alterar(function (array &$b) {
+                unset($b['desempate']);
+            });
+            ir('./?acao=bingo#desempate', 'Desempate apagado.');
+
         case 'bingo-apagar-cartelas':
             exigir_post();
             exigir('bingo');
@@ -155,6 +225,62 @@ function bingo_tela(string $tela): bool
       <div class="bg-botoes">
         <?php if ($bolas): ?><form method="post" action="./?acao=bingo-desfazer" onsubmit="return confirm('Devolver a última bola (<?= dh_bingo_letra($ultima) . ' ' . $ultima ?>) para o globo?');"><?= $csrf ?><button class="btn secundario">↩ Desfazer a última bola</button></form><?php endif; ?>
       </div>
+
+      <h2 id="desempate">🏆 Desempate por pedra maior</h2>
+      <?php $de = $b['desempate'] ?? null; $tirou = isset($_GET['tirou']) ? (int) $_GET['tirou'] : -1; ?>
+      <?php if (!$de): ?>
+        <p class="dica">Mais ganhadores do que prêmios? Cada um tira uma pedra (de 1 a 75, sem repetir). Quem tirar as pedras maiores leva os prêmios.</p>
+        <form method="post" action="./?acao=bingo-desempate-iniciar" class="bg-desempate-form"><?= $csrf ?>
+          <?php if ($fechou): ?>
+            <p><b>Quem fechou nesta rodada:</b></p>
+            <?php foreach ($fechou as $k): ?><label class="check"><input type="checkbox" name="cartelas[]" value="<?= (int) $k['numero'] ?>" checked> Nº <?= str_pad((string) $k['numero'], 3, '0', STR_PAD_LEFT) ?> · <?= e($k['nome']) ?></label><?php endforeach; ?>
+          <?php endif; ?>
+          <label><?= $fechou ? 'Outras pessoas' : 'Quem vai para o desempate' ?> <small>(uma por linha: o nome ou o nº da cartela)</small>
+            <textarea name="outros" rows="5" placeholder="Ex.:&#10;Maria&#10;12&#10;João"></textarea></label>
+          <label>Quantos prêmios? <input type="number" name="premios" min="1" max="20" value="3" inputmode="numeric"></label>
+          <button class="btn primario largo">🏆 Começar o desempate</button>
+        </form>
+      <?php else:
+          $ps = $de['pessoas'];
+          $tiradas = array_filter($ps, fn($p) => $p['pedra'] > 0);
+          uasort($tiradas, fn($x, $y) => $y['pedra'] <=> $x['pedra']);
+          $faltam = array_filter($ps, fn($p) => !$p['pedra']);
+          $premios = (int) $de['premios'];
+          $medalha = ['🥇', '🥈', '🥉'];
+          $pos = 0; ?>
+        <p class="bg-contagem"><?= count($ps) ?> pessoas · <?= $premios ?> prêmio<?= $premios > 1 ? 's' : '' ?> · <?= $faltam ? 'faltam ' . count($faltam) . ' tirar a pedra' : '<b>todos já tiraram</b>' ?></p>
+        <?php if ($tiradas): ?>
+          <ol class="bg-ranking">
+            <?php foreach ($tiradas as $i => $p): $pos++; $ganha = !$faltam && $pos <= $premios; ?>
+              <li class="<?= $ganha ? 'ganhou' : (!$faltam ? 'fora' : '') ?><?= $i === $tirou ? ' nova' : '' ?>">
+                <span class="bg-mini-bola"><small><?= dh_bingo_letra($p['pedra']) ?></small><?= $p['pedra'] ?></span>
+                <span class="bg-rk-nome"><b><?= e($p['nome']) ?></b><?= $p['cartela'] ? ' <small>· Nº ' . str_pad((string) $p['cartela'], 3, '0', STR_PAD_LEFT) . '</small>' : '' ?></span>
+                <span class="bg-rk-pos"><?= $ganha ? ($medalha[$pos - 1] ?? '🏅') . ' ' . $pos . 'º prêmio' : (!$faltam ? 'sem prêmio' : $pos . 'º por enquanto') ?></span>
+              </li>
+            <?php endforeach; ?>
+          </ol>
+        <?php endif; ?>
+        <?php if ($faltam): ?>
+          <p><b>Falta tirar a pedra:</b></p>
+          <div class="bg-faltam">
+            <?php foreach ($faltam as $i => $p): ?>
+              <form method="post" action="./?acao=bingo-desempate-tirar"><?= $csrf ?><input type="hidden" name="pessoa" value="<?= $i ?>"><button class="btn primario">🎱 Tirar a pedra de <?= e($p['nome']) ?></button></form>
+            <?php endforeach; ?>
+          </div>
+          <?php if (count($faltam) > 1): ?><form method="post" action="./?acao=bingo-desempate-tirar" onsubmit="return confirm('Tirar a pedra de todos que faltam de uma vez?');"><?= $csrf ?><input type="hidden" name="pessoa" value="todos"><button class="btn secundario">Tirar de todos de uma vez</button></form><?php endif; ?>
+        <?php else: ?>
+          <p class="ok">🏆 Pronto! Ganharam os prêmios as <?= min($premios, count($ps)) ?> pedras maiores.</p>
+        <?php endif; ?>
+        <form method="post" action="./?acao=bingo-desempate-limpar" onsubmit="return confirm('Apagar este desempate e começar outro?');"><?= $csrf ?><button class="btn secundario">Novo desempate</button></form>
+        <?php if ($tirou >= 0 && isset($ps[$tirou]) && $ps[$tirou]['pedra']): ?>
+          <script>
+          (function () {
+            try { if (localStorage.getItem('dh-bingo-voz') === '1' && window.speechSynthesis) { var u = new SpeechSynthesisUtterance(<?= json_encode($ps[$tirou]['nome'] . ' tirou ' . dh_bingo_letra($ps[$tirou]['pedra']) . ', ' . $ps[$tirou]['pedra']) ?>); u.lang = 'pt-BR'; u.rate = .85; speechSynthesis.speak(u); } } catch (e) {}
+            history.replaceState(null, '', './?acao=bingo#desempate');
+          })();
+          </script>
+        <?php endif; ?>
+      <?php endif; ?>
 
       <h2 id="conferir">Conferir uma cartela</h2>
       <form method="get" action="./#conferir" class="bg-conferir"><input type="hidden" name="acao" value="bingo">

@@ -1352,3 +1352,17 @@ h3 small { font-weight: 400; color: var(--muted); }
 .bg-mostrar { margin-top: 14px; }
 .bg-mostrar-st { margin: 0 0 8px; }
 .bg-mostrar-st.sim { color: #2f8f4e; }
+.bg-desempate-form { display: grid; gap: 10px; margin-bottom: 12px; }
+.bg-desempate-form label { margin: 0; }
+.bg-desempate-form textarea { width: 100%; font-size: 1.05rem; }
+.bg-desempate-form input[type=number] { max-width: 120px; min-height: 48px; font-size: 1.1rem; }
+.bg-ranking { list-style: none; padding: 0; margin: 10px 0 14px; display: grid; gap: 8px; }
+.bg-ranking li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); }
+.bg-ranking li.ganhou { background: #2f8f4e; border-color: #2f8f4e; color: #fff; }
+.bg-ranking li.fora { opacity: .6; }
+.bg-ranking li.nova { animation: bg-gira .7s ease-out; }
+.bg-mini-bola { flex: none; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #f3e9d4 45%, #c7b08a); color: #2a1d12; font-size: 1.6rem; font-weight: 900; line-height: .9; box-shadow: 0 4px 10px rgba(0,0,0,.25); }
+.bg-mini-bola small { font-size: .8rem; }
+.bg-rk-nome { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 1.05rem; }
+.bg-rk-pos { font-weight: 800; text-align: right; }
+.bg-faltam { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
