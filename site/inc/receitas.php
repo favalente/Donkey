@@ -162,6 +162,36 @@ function dh_receita_da_cerveja(array $r, string $cervejaId): ?array
             $achada = $x;
         }
     }
+    if ($achada || $cervejaId === '') {
+        return $achada;
+    }
+    // Não achou pelo id: a receita pode estar ligada a uma cópia antiga da cerveja (cadastro refeito, id novo)
+    // ou a nenhuma. Procura pelo nome, só entre receitas cuja cerveja ligada não existe mais ou tem o mesmo nome.
+    static $cache = [];
+    $cervejas = $cache['cv'] ??= array_column(dh_brassagem_cervejas(), 'nome', 'id');
+    if (!isset($cervejas[$cervejaId])) {
+        return null;
+    }
+    $norm = fn($t) => trim(preg_replace('/\s+/', ' ', preg_replace('/\b(dh|\d+ ?(l|lts?|litros?|kg)?|20\d\d|v\d+)\b/', ' ', preg_replace('/[^a-z0-9 ]/', ' ', strtolower(dh_sem_acento((string) $t))))));
+    $alvo = $norm($cervejas[$cervejaId]);
+    if ($alvo === '') {
+        return null;
+    }
+    foreach ($r['receitas'] as $x) {
+        $ligada = $cervejas[$x['cerveja_id'] ?? ''] ?? null;
+        if ($ligada !== null && $norm($ligada) !== $alvo) {
+            continue; // é receita de outra cerveja que existe
+        }
+        // Mesmo nome, ou um contém o outro com pelo menos duas palavras ("premium lager" ⊂ "premium lager puro m")
+        $parecido = function (string $a) use ($alvo) {
+            $menor = strlen($a) < strlen($alvo) ? $a : $alvo;
+            return $a === $alvo || ($a !== '' && str_contains($menor, ' ') && str_contains(' ' . ($menor === $a ? $alvo : $a) . ' ', ' ' . $menor . ' '));
+        };
+        if (($parecido($norm($x['nome'] ?? '')) || ($ligada !== null && $norm($ligada) === $alvo))
+            && (!$achada || ($x['atualizado_em'] ?? '') > ($achada['atualizado_em'] ?? ''))) {
+            $achada = $x;
+        }
+    }
     return $achada;
 }
 
