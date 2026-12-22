@@ -603,6 +603,7 @@ require_once __DIR__ . '/insumos.php';
 require_once __DIR__ . '/caixa.php';
 require_once __DIR__ . '/manutencao.php';
 require_once __DIR__ . '/bingo.php';
+require_once __DIR__ . '/chuva.php';
 require_once __DIR__ . '/lembretes.php';
 
 // Lembretes de evento por e-mail: verifica no fim deste acesso, se estiver na hora

@@ -1366,3 +1366,17 @@ h3 small { font-weight: 400; color: var(--muted); }
 .bg-rk-nome { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 1.05rem; }
 .bg-rk-pos { font-weight: 800; text-align: right; }
 .bg-faltam { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+
+/* 🌧 Chuva × brassagem */
+.filtros-chuva { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 10px 0 14px; }
+.filtros-chuva label { margin: 0; flex: 1 1 150px; }
+.filtros-chuva .btn { flex: 0 0 auto; }
+.chuva-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 8px 0; }
+.chuva-card { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; background: var(--surface); }
+.chuva-card p { margin: 6px 0 0; }
+.chuva-card.chuva-chuva { border-left: 6px solid #2d6fb7; }
+.chuva-card.chuva-seco { border-left: 6px solid #e9a23b; }
+.chuva-dias { display: flex; flex-wrap: wrap; gap: 6px; }
+.chuva-dias span { padding: 6px 10px; border-radius: 999px; background: rgba(45, 111, 183, .12); }
+tr.linha-chuva td { background: rgba(45, 111, 183, .08); }
+@media (max-width: 560px) { .filtros-chuva label { flex-basis: 100%; } }

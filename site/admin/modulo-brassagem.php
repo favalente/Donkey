@@ -132,6 +132,7 @@ function brassagem_acao(string $acao): bool
         case 'brassagem-tanques':
         case 'brassagem-comparar':
         case 'brassagem-historico':
+        case 'brassagem-chuva':
             exigir('brassagem');
             // Cadernos já anotados com 4 °C que ainda estavam em fermentação passam para a maturação
             dh_brassagem_auto_maturar();
@@ -466,6 +467,7 @@ function brassagem_abas(string $ativa): void
         'brassagem' => ['🛢️', 'Tanques'],
         'brassagem-historico' => ['📚', 'Lotes anteriores'],
         'brassagem-programacao' => ['📅', 'Programação'],
+        'brassagem-chuva' => ['🌧️', 'Chuva'],
         'brassagem-tanques' => ['⚙️', 'Configurar'],
     ];
     echo '<nav class="abas-icones" aria-label="Brassagem">';
@@ -505,6 +507,10 @@ function brassagem_tela(string $tela): bool
     }
     if ($tela === 'brassagem-comparar') {
         brassagem_tela_comparar();
+        return true;
+    }
+    if ($tela === 'brassagem-chuva') {
+        brassagem_tela_chuva();
         return true;
     }
     return false;
@@ -1070,5 +1076,165 @@ function brassagem_grafico_brix(array $lotes, array $res, ?array $receita): void
           <?php endforeach; ?>
         </svg>
       </figure>
+    <?php
+}
+
+// 🌧 Chuva × brassagem: a água é de poço; os lotes que começaram com chuva no dia (ou nos dias antes)
+// fermentaram diferente? Compara com os que começaram no seco.
+function brassagem_tela_chuva(): void
+{
+    $mes = preg_match('/^\d{4}-\d{2}$/', (string) ($_GET['mes'] ?? '')) ? $_GET['mes'] : date('Y-m');
+    $meses = (int) ($_GET['meses'] ?? 1);
+    $meses = in_array($meses, [1, 3, 6, 12], true) ? $meses : 1;
+    $sede = isset(DH_UNIDADES[$_GET['sede'] ?? '']) ? $_GET['sede'] : '';
+    $janela = max(0, min(5, (int) ($_GET['janela'] ?? 2)));
+    $limiar = (float) ($_GET['mm'] ?? 5);
+    $limiar = in_array($limiar, [1.0, 5.0, 10.0], true) ? $limiar : 5.0;
+    $fim = date('Y-m-t', strtotime($mes . '-01'));
+    $ini = date('Y-m-d', mktime(0, 0, 0, (int) substr($mes, 5, 2) - ($meses - 1), 1, (int) substr($mes, 0, 4)));
+    $iniChuva = date('Y-m-d', strtotime($ini . ' -' . $janela . ' days'));
+    $b = dh_brassagem();
+    $lotes = array_values(array_filter($b['lotes'], fn($l) => ($l['data'] ?? '') >= $ini && $l['data'] <= $fim && ($sede === '' || ($l['unidade'] ?? '') === $sede)));
+    usort($lotes, fn($x, $y) => $x['data'] <=> $y['data']);
+    // Chuva de cada sede que aparece (lote sem sede: Aldeota)
+    $sedes = $sede !== '' ? [$sede] : array_keys(DH_UNIDADES);
+    $chuva = [];
+    $fontes = [];
+    foreach ($sedes as $u) {
+        $c = dh_chuva($u, $iniChuva, $fim);
+        $chuva[$u] = $c['dias'] ?? [];
+        if ($c) {
+            $fontes[$c['fonte']] = true;
+        }
+    }
+    $soma = function (string $u, string $dia) use ($chuva, $janela) {
+        $t = 0.0;
+        $tem = false;
+        for ($k = 0; $k <= $janela; $k++) {
+            $d = date('Y-m-d', strtotime($dia . ' -' . $k . ' days'));
+            if (isset($chuva[$u][$d])) {
+                $t += $chuva[$u][$d];
+                $tem = true;
+            }
+        }
+        return $tem ? round($t, 1) : null;
+    };
+    $linhas = [];
+    $grupos = ['chuva' => [], 'seco' => []];
+    foreach ($lotes as $l) {
+        $u = isset(DH_UNIDADES[$l['unidade'] ?? '']) ? $l['unidade'] : 'aldeota';
+        $u = in_array($u, $sedes, true) ? $u : $sedes[0];
+        $r = brassagem_resumo_lote($l);
+        $rc = dh_receita_simplificar($l['receita'] ?? []);
+        $ogRec = $rc['og'] !== '' ? (float) $rc['og'] : null;
+        $aa = $r['og'] !== null && $r['fg_real'] !== null ? (dh_refratometro_og_sg($r['og']) - $r['fg_real']) / (dh_refratometro_og_sg($r['og']) - 1) * 100 : null;
+        $mm = $soma($u, $l['data']);
+        $x = ['l' => $l, 'u' => $u, 'mm' => $mm, 'mm_dia' => $chuva[$u][$l['data']] ?? null, 'og' => $r['og'], 'og_rec' => $ogRec,
+            'aa' => $aa, 'dia_fg' => $r['dia_fg'], 'andamento' => $l['status'] === 'fermentando', 'fg' => $r['fg_lida']];
+        $x['grupo'] = $mm === null ? null : ($mm >= $limiar ? 'chuva' : 'seco');
+        if ($x['grupo']) {
+            $grupos[$x['grupo']][] = $x;
+        }
+        $linhas[] = $x;
+    }
+    $media = function (array $l, callable $f) {
+        $v = array_values(array_filter(array_map($f, $l), fn($n) => $n !== null));
+        return $v ? [array_sum($v) / count($v), count($v)] : [null, 0];
+    };
+    $res = [];
+    foreach ($grupos as $g => $l) {
+        $prontos = array_filter($l, fn($x) => !$x['andamento']);
+        $res[$g] = [
+            'n' => count($l),
+            'og' => $media($l, fn($x) => $x['og'] !== null && $x['og_rec'] !== null ? $x['og'] - $x['og_rec'] : null),
+            'aa' => $media($prontos, fn($x) => $x['aa']),
+            'dia' => $media($prontos, fn($x) => $x['dia_fg']),
+        ];
+    }
+    $diasChuva = [];
+    foreach ($sedes as $u) {
+        foreach ($chuva[$u] as $d => $v) {
+            if ($d >= $ini && $v >= $limiar) {
+                $diasChuva[$d][$u] = $v;
+            }
+        }
+    }
+    ksort($diasChuva);
+    $url = fn(array $mais) => './?' . http_build_query(array_merge(['acao' => 'brassagem-chuva', 'mes' => $mes, 'meses' => $meses, 'sede' => $sede, 'janela' => $janela, 'mm' => $limiar], $mais));
+    $n1 = fn($v, $suf = '') => $v === null ? '—' : e(number_format($v, 1, ',', '.')) . $suf;
+    $mesesNome = DH_MESES[(int) substr($ini, 5, 2)] . ($meses > 1 ? ' a ' . DH_MESES[(int) substr($fim, 5, 2)] : '') . ' de ' . substr($fim, 0, 4);
+    ?>
+      <?php brassagem_abas('brassagem-chuva'); ?>
+      <h1>🌧️ Chuva × brassagem</h1>
+      <p class="dica">Como a água é de poço, a chuva pode mudar a água. Aqui os lotes que começaram com chuva (no dia ou até <?= $janela ?> dia<?= $janela === 1 ? '' : 's' ?> antes) são comparados com os que começaram no seco.</p>
+      <form method="get" class="filtros-chuva">
+        <input type="hidden" name="acao" value="brassagem-chuva">
+        <label>Mês <input type="month" name="mes" value="<?= e($mes) ?>"></label>
+        <label>Período <select name="meses"><?php foreach ([1 => 'só este mês', 3 => '3 meses até ele', 6 => '6 meses até ele', 12 => '12 meses até ele'] as $v => $r): ?><option value="<?= $v ?>" <?= $meses === $v ? 'selected' : '' ?>><?= $r ?></option><?php endforeach; ?></select></label>
+        <label>Sede <select name="sede"><option value="">As duas</option><?php foreach (DH_UNIDADES as $v => $r): ?><option value="<?= $v ?>" <?= $sede === $v ? 'selected' : '' ?>><?= e($r) ?></option><?php endforeach; ?></select></label>
+        <label>Contar chuva de <select name="janela"><?php foreach ([0 => 'só o dia', 1 => 'até 1 dia antes', 2 => 'até 2 dias antes', 3 => 'até 3 dias antes', 5 => 'até 5 dias antes'] as $v => $r): ?><option value="<?= $v ?>" <?= $janela === $v ? 'selected' : '' ?>><?= $r ?></option><?php endforeach; ?></select></label>
+        <label>Chuva a partir de <select name="mm"><?php foreach ([1 => '1 mm (qualquer chuva)', 5 => '5 mm (chuva boa)', 10 => '10 mm (chuva forte)'] as $v => $r): ?><option value="<?= $v ?>" <?= (int) $limiar === $v ? 'selected' : '' ?>><?= $r ?></option><?php endforeach; ?></select></label>
+        <button class="btn primario">Ver</button>
+      </form>
+      <?php if (!array_filter($chuva)): ?><p class="erro">Não consegui buscar a chuva agora (o serviço do tempo não respondeu). Tente de novo daqui a pouco.</p><?php endif; ?>
+
+      <h2><?= e($mesesNome) ?></h2>
+      <div class="chuva-resumo">
+        <?php foreach (['chuva' => '🌧️ Começaram com chuva', 'seco' => '☀️ Começaram no seco'] as $g => $rot): $x = $res[$g]; ?>
+          <div class="chuva-card chuva-<?= $g ?>">
+            <strong><?= $rot ?></strong>
+            <p><b><?= $x['n'] ?></b> lote<?= $x['n'] === 1 ? '' : 's' ?></p>
+            <p>OG em relação à receita: <b><?= $x['og'][0] === null ? '—' : ($x['og'][0] >= 0 ? '+' : '') . $n1($x['og'][0], ' °Bx') ?></b></p>
+            <p>Atenuação: <b><?= $n1($x['aa'][0], '%') ?></b><?= $x['aa'][1] ? ' <small>(' . $x['aa'][1] . ' prontos)</small>' : '' ?></p>
+            <p>Dias até parar de baixar o Brix: <b><?= $n1($x['dia'][0]) ?></b></p>
+          </div>
+        <?php endforeach; ?>
+      </div>
+      <?php
+        $poucos = $res['chuva']['n'] < 3 || $res['seco']['n'] < 3;
+        $conc = [];
+        if (!$poucos && $res['chuva']['aa'][0] !== null && $res['seco']['aa'][0] !== null) {
+            $dif = $res['chuva']['aa'][0] - $res['seco']['aa'][0];
+            $conc[] = abs($dif) < 2 ? 'A atenuação ficou parecida (diferença de ' . $n1(abs($dif), ' pontos') . '): por ela, a chuva não parece mudar a fermentação.'
+                : 'Com chuva a atenuação ficou ' . $n1(abs($dif), ' pontos') . ($dif < 0 ? ' <b>menor</b> (a levedura comeu menos açúcar).' : ' <b>maior</b>.');
+        }
+        if (!$poucos && $res['chuva']['dia'][0] !== null && $res['seco']['dia'][0] !== null) {
+            $dd = $res['chuva']['dia'][0] - $res['seco']['dia'][0];
+            $conc[] = abs($dd) < 1 ? 'O tempo de fermentação foi parecido.' : 'Com chuva a fermentação levou ' . $n1(abs($dd), ' dia' . (abs($dd) >= 2 ? 's' : '')) . ($dd > 0 ? ' a <b>mais</b>.' : ' a menos.');
+        }
+      ?>
+      <p class="<?= $poucos ? 'aviso' : 'dica' ?>">
+        <?= $poucos ? '⚠ Poucos lotes em um dos lados (menos de 3) para tirar conclusão. Aumente o período para 3 ou 6 meses.' : implode(' ', $conc) ?>
+        Lembre que cada lote é uma cerveja diferente: compare também a mesma cerveja em "📈 Comparar lotes".
+      </p>
+
+      <h2>Dias de chuva (<?= $limiar >= 5 ? 'a partir de ' . (int) $limiar . ' mm' : 'qualquer chuva' ?>)</h2>
+      <?php if (!$diasChuva): ?><p class="dica">Nenhum dia de chuva no período.</p><?php else: ?>
+        <p class="chuva-dias"><?php foreach ($diasChuva as $d => $porSede): ?><span>🌧️ <b><?= date('d/m', strtotime($d)) ?></b> <?= e(implode(' · ', array_map(fn($u, $v) => (count($sedes) > 1 ? DH_UNIDADES[$u] . ' ' : '') . number_format($v, 1, ',', '') . ' mm', array_keys($porSede), $porSede))) ?></span><?php endforeach; ?></p>
+      <?php endif; ?>
+
+      <h2>Brassagens do período</h2>
+      <?php if (!$linhas): ?><p class="dica">Nenhuma brassagem no período<?= $sede ? ' nesta sede' : '' ?>.</p><?php else: ?>
+        <div class="tabela-rolagem">
+          <table class="tabela-comparar">
+            <thead><tr><th>Brassagem</th><th>Lote</th><th>Sede</th><th>Chuva no dia</th><th>Chuva <?= $janela ? 'dia + ' . $janela . ' antes' : '' ?></th><th>OG (receita)</th><th>Atenuação</th><th>Parou de baixar</th></tr></thead>
+            <tbody>
+              <?php foreach ($linhas as $x): $l = $x['l']; ?>
+                <tr class="<?= $x['grupo'] === 'chuva' ? 'linha-chuva' : '' ?>">
+                  <td><?= e(date('d/m', strtotime($l['data']))) ?></td>
+                  <td><a href="./?acao=brassagem-lote&amp;id=<?= e($l['id']) ?>"><?= e($l['lote']) ?> · <?= e($l['cerveja']) ?></a><?= $x['andamento'] ? ' <small>(fermentando)</small>' : '' ?></td>
+                  <td><?= e(DH_UNIDADES[$x['u']]) ?></td>
+                  <td><?= $x['mm_dia'] === null ? '—' : $n1($x['mm_dia'], ' mm') ?></td>
+                  <td><?= $x['mm'] === null ? '—' : ($x['grupo'] === 'chuva' ? '🌧️ ' : '☀️ ') . $n1($x['mm'], ' mm') ?></td>
+                  <td><?= $x['og'] === null ? '—' : $n1($x['og']) ?><?= $x['og_rec'] !== null ? ' <small>(' . $n1($x['og_rec']) . ')</small>' : '' ?></td>
+                  <td><?= $n1($x['aa'], '%') ?></td>
+                  <td><?= $x['dia_fg'] === null ? '—' : 'dia ' . $x['dia_fg'] ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+      <p class="dica">Chuva: estimativa do <?= e(implode(' / ', array_keys($fontes)) ?: 'serviço do tempo') ?> para cada bairro (não é um pluviômetro na porta). Atenuação: quanto do açúcar a levedura consumiu, com a FG real (corrigida pelo álcool); só conta lotes que já saíram da fermentação. "Parou de baixar": o dia em que o Brix chegou no menor valor.</p>
     <?php
 }
