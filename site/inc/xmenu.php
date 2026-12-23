@@ -175,6 +175,10 @@ function dh_xmenu_taplist(string $unidade, array $cervejas): ?array
             if ($c && ($c['origem'] ?? '') === 'xmenu' && $c['id']) {
                 $c = dh_xmenu_completar($c, dh_xmenu_ficha($base, $p['descricao']));
             }
+            // A foto do xMenu manda: quando o produto tem foto (e ela mudou), vira a foto da cerveja no site
+            if ($c && $c['id'] && ($p['foto'] ?? '') !== '' && ($c['foto_xmenu'] ?? '') !== $p['foto']) {
+                $c = dh_xmenu_foto_atualizar($c, $p['foto']);
+            }
             if (!$c) {
                 // Cerveja ainda não cadastrada no painel: usa o que vier do xMenu
                 $c = dh_xmenu_ficha($base, $p['descricao']) + ['id' => null, 'imagem' => 'assets/img/rotulo-padrao.png'];
@@ -288,6 +292,46 @@ function dh_xmenu_baixar_foto(string $url, string $id): ?string
     return $rel;
 }
 
+// Baixa a foto do produto no xMenu e grava como a foto da cerveja (guarda a do painel em imagem_painel).
+// Se o download falhar, tenta de novo só depois de 6 horas.
+function dh_xmenu_foto_atualizar(array $c, string $url): array
+{
+    $marca = DH_RAIZ . '/dados/xmenu-foto-falhou.json';
+    $falhas = json_decode((string) @file_get_contents($marca), true) ?: [];
+    if (time() - ($falhas[$url] ?? 0) < 6 * 3600) {
+        return $c;
+    }
+    $rel = dh_xmenu_baixar_foto($url, $c['id'] . '-xmenu-' . substr(md5($url), 0, 8));
+    if ($rel === null) {
+        $falhas[$url] = time();
+        @file_put_contents($marca, json_encode(array_slice($falhas, -200, null, true)), LOCK_EX);
+        return $c;
+    }
+    try {
+        $dados = dh_carregar();
+        foreach ($dados['cervejas'] as &$x) {
+            if ($x['id'] !== $c['id']) {
+                continue;
+            }
+            $antiga = (string) ($x['imagem'] ?? '');
+            if (str_contains($antiga, '-xmenu') && str_starts_with($antiga, 'uploads/cervejas/') && $antiga !== $rel) {
+                @unlink(DH_RAIZ . '/' . $antiga); // foto anterior do xMenu
+            } elseif (!isset($x['imagem_painel']) && $antiga !== '') {
+                $x['imagem_painel'] = $antiga; // a do painel fica guardada
+            }
+            $x['imagem'] = $rel;
+            $x['foto_xmenu'] = $url;
+            $c['imagem'] = $rel;
+            $c['foto_xmenu'] = $url;
+        }
+        unset($x);
+        dh_salvar($dados);
+    } catch (Throwable $e) {
+        // fica para a próxima
+    }
+    return $c;
+}
+
 // Cria no catálogo uma cerveja que apareceu na tap list do xMenu e ainda não existia no site
 function dh_xmenu_autocadastrar(string $base, array $produto): ?array
 {
@@ -309,7 +353,8 @@ function dh_xmenu_autocadastrar(string $base, array $produto): ?array
             'nome_xmenu' => $base,
             'preco_300' => '',
             'preco_1l' => '',
-            'imagem' => dh_xmenu_baixar_foto($produto['foto'] ?? '', $id) ?? 'assets/img/rotulo-padrao.png',
+            'imagem' => ($foto = dh_xmenu_baixar_foto($produto['foto'] ?? '', $id . '-xmenu-' . substr(md5((string) ($produto['foto'] ?? '')), 0, 8))) ?? 'assets/img/rotulo-padrao.png',
+            'foto_xmenu' => $foto ? (string) $produto['foto'] : '',
             'ativa' => true,
             'origem' => 'xmenu',
         ];
