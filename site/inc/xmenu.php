@@ -176,7 +176,11 @@ function dh_xmenu_taplist(string $unidade, array $cervejas): ?array
                 $c = dh_xmenu_completar($c, dh_xmenu_ficha($base, $p['descricao']));
             }
             // A foto do xMenu manda: quando o produto tem foto (e ela mudou), vira a foto da cerveja no site
-            if ($c && $c['id'] && ($p['foto'] ?? '') !== '' && ($c['foto_xmenu'] ?? '') !== $p['foto']) {
+            // Só uma sede manda na foto: cada loja do xMenu tem um endereço de foto diferente e, se as duas
+            // mandassem, a foto ficaria trocando (e a anterior apagada enquanto alguém abria a página).
+            // A outra sede só entra quando a cerveja ainda não tem foto do xMenu.
+            if ($c && $c['id'] && ($p['foto'] ?? '') !== '' && ($c['foto_xmenu'] ?? '') !== $p['foto']
+                && ($unidade === DH_XMENU_AUTOCADASTRO || ($c['foto_xmenu'] ?? '') === '')) {
                 $c = dh_xmenu_foto_atualizar($c, $p['foto']);
             }
             if (!$c) {
@@ -314,9 +318,8 @@ function dh_xmenu_foto_atualizar(array $c, string $url): array
                 continue;
             }
             $antiga = (string) ($x['imagem'] ?? '');
-            if (str_contains($antiga, '-xmenu') && str_starts_with($antiga, 'uploads/cervejas/') && $antiga !== $rel) {
-                @unlink(DH_RAIZ . '/' . $antiga); // foto anterior do xMenu
-            } elseif (!isset($x['imagem_painel']) && $antiga !== '') {
+            // A foto anterior do xMenu não é apagada aqui: alguém pode estar com a página aberta nela
+            if (!str_contains($antiga, '-xmenu') && !isset($x['imagem_painel']) && $antiga !== '') {
                 $x['imagem_painel'] = $antiga; // a do painel fica guardada
             }
             $x['imagem'] = $rel;
