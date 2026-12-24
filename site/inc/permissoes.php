@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 const DH_ARQ_USUARIOS = DH_RAIZ . '/dados/usuarios.json';
-const DH_PAPEIS = ['admin' => 'Administrador', 'financeiro' => 'Financeiro', 'designer' => 'Designer', 'barman' => 'Barman', 'cervejaria' => 'Cervejaria', 'chegada' => 'Caderno de chegada', 'manutencao' => 'Manutenção'];
+const DH_PAPEIS = ['admin' => 'Administrador', 'financeiro' => 'Financeiro', 'designer' => 'Designer', 'barman' => 'Barman', 'cervejaria' => 'Cervejaria', 'chegada' => 'Caderno de chegada', 'manutencao' => 'Manutenção', 'entregador' => 'Entregador'];
 // O que cada função pode fazer no painel
 const DH_PERMISSOES = [
     'taplist' => ['admin', 'barman'],
@@ -25,7 +25,9 @@ const DH_PERMISSOES = [
     'receitas' => ['admin', 'cervejaria'],
     'escala' => ['admin', 'financeiro'],
     'reservas' => ['admin', 'financeiro'],
-    'entregas' => ['admin', 'cervejaria'],
+    'entregas' => ['admin', 'cervejaria', 'entregador'],
+    // Checklist do patrimônio na saída e na volta (o entregador só marca que devolveu)
+    'patrimonio' => ['admin', 'cervejaria'],
     'chegada' => ['admin', 'chegada'],
     'contagem' => ['admin', 'barman'],
     'manutencao' => ['admin', 'manutencao'],

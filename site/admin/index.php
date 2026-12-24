@@ -16,6 +16,7 @@ require __DIR__ . '/modulo-manutencao.php';
 require __DIR__ . '/modulo-caixa.php';
 require __DIR__ . '/modulo-pagamentos.php';
 require __DIR__ . '/modulo-bingo.php';
+require __DIR__ . '/modulo-patrimonio.php';
 require __DIR__ . '/modulo-contagem.php';
 require __DIR__ . '/modulo-programacao.php';
 
@@ -287,7 +288,7 @@ if ($usuario) {
     if (pode('chegada') && !pode('escala')) {
         $inicio = 'chegada';
     } else foreach (['taplist' => 'taplist', 'agenda' => 'agenda', 'contratos' => 'contratos', 'orcamentos' => 'orcamentos', 'brassagem' => 'brassagem', 'escala' => 'escala', 'cervejas' => 'cervejas',
-        'bandas' => 'bandas', 'clientes' => 'clientes', 'freelancers' => 'freelancers', 'relatorio' => 'relatorio', 'vendas' => 'relatorios', 'receitas' => 'receitas', 'manutencao' => 'manutencao', 'pagamentos' => 'pagamentos', 'galeria' => 'galeria', 'usuarios' => 'usuarios'] as $perm => $t) {
+        'bandas' => 'bandas', 'clientes' => 'clientes', 'freelancers' => 'freelancers', 'relatorio' => 'relatorio', 'vendas' => 'relatorios', 'receitas' => 'receitas', 'manutencao' => 'manutencao', 'pagamentos' => 'pagamentos', 'entregas' => 'entregas', 'galeria' => 'galeria', 'usuarios' => 'usuarios'] as $perm => $t) {
         if (pode($perm)) {
             $inicio = $t;
             break;
@@ -518,7 +519,7 @@ if (!$usuarios) {
 
             default:
                 // Agenda, bandas, relatório, importação e usuários ficam em arquivos próprios
-                if (!agenda_acao($acao) && !usuarios_acao($acao) && !contratos_acao($acao) && !relatorios_acao($acao) && !orcamentos_acao($acao) && !brassagem_acao($acao) && !receitas_acao($acao) && !escala_acao($acao) && !notificacoes_acao($acao) && !reservas_acao($acao) && !chegada_acao($acao) && !contagem_acao($acao) && !programacao_acao($acao) && !manutencao_acao($acao) && !caixa_acao($acao) && !pagamentos_acao($acao) && !bingo_acao($acao)) {
+                if (!agenda_acao($acao) && !usuarios_acao($acao) && !contratos_acao($acao) && !relatorios_acao($acao) && !orcamentos_acao($acao) && !brassagem_acao($acao) && !receitas_acao($acao) && !escala_acao($acao) && !notificacoes_acao($acao) && !reservas_acao($acao) && !chegada_acao($acao) && !contagem_acao($acao) && !programacao_acao($acao) && !manutencao_acao($acao) && !caixa_acao($acao) && !pagamentos_acao($acao) && !bingo_acao($acao) && !patrimonio_acao($acao)) {
                     $tela = $inicio;
                 }
         }
@@ -541,7 +542,7 @@ $csrf = '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf']) . '">'
   <meta name="robots" content="noindex, nofollow">
   <title>Painel · Donkey Head Cervejaria</title>
   <link rel="icon" href="../favicon.ico">
-  <link rel="stylesheet" href="admin.css?v=138">
+  <link rel="stylesheet" href="admin.css?v=139">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#e9a23b">
   <link rel="apple-touch-icon" href="../assets/img/icone-192.png">

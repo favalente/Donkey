@@ -1027,10 +1027,12 @@ function contratos_tela_entregas(): void
         <a href="./?acao=entregas" class="<?= !$passadas ? 'ativo' : '' ?>">Próximas <small><?= count(contratos_entregas_lista(false)) ?></small></a>
         <a href="./?acao=entregas&amp;ver=passadas" class="<?= $passadas ? 'ativo' : '' ?>">Já entregues</a>
       </div>
+      <?php patrimonio_fora_resumo(); ?>
       <?php if (!$lista): ?><p class="dica"><?= $passadas ? 'Nenhum chope delivery passado.' : 'Nenhum chope delivery marcado.' ?></p><?php endif; ?>
       <?php $dia = ''; foreach (array_slice($lista, 0, $passadas ? 30 : 100) as $k): $d = dh_contrato_data_evento($k); ?>
         <?php if ($d !== $dia): $dia = $d; ?><h2 class="entrega-dia"><?= $d === date('Y-m-d') ? 'Hoje · ' : ($d === date('Y-m-d', strtotime('+1 day')) ? 'Amanhã · ' : '') ?><?= e(DH_DIAS_SEMANA[(int) date('w', strtotime($d))] . ', ' . dh_data_br($d)) ?></h2><?php endif; ?>
         <?php contrato_card_entrega($k, true); ?>
+        <?php patrimonio_bloco($k); ?>
       <?php endforeach; ?>
     <?php
 }
@@ -1047,6 +1049,7 @@ function contratos_tela_entrega(): void
         return;
     }
     contrato_card_entrega($c['contratos'][$i], true);
+    patrimonio_bloco($c['contratos'][$i], 'entrega');
 }
 
 function contratos_tela_contrato(): void

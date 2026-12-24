@@ -1380,3 +1380,29 @@ h3 small { font-weight: 400; color: var(--muted); }
 .chuva-dias span { padding: 6px 10px; border-radius: 999px; background: rgba(45, 111, 183, .12); }
 tr.linha-chuva td { background: rgba(45, 111, 183, .08); }
 @media (max-width: 560px) { .filtros-chuva label { flex-basis: 100%; } }
+
+/* 🏷 Patrimônio do Chope Delivery */
+.pat-bloco { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: -4px 0 18px; background: var(--surface); }
+.pat-bloco h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 1.05rem; }
+.pat-etapa { font-size: .85rem; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.06); }
+.pat-etapa.pat-saiu { background: #fff1d8; color: #8a5a00; }
+.pat-etapa.pat-devolvido { background: #e2ecf8; color: #1f4f86; }
+.pat-etapa.pat-conferido { background: #e3f3e7; color: #23683a; }
+.pat-form { display: grid; gap: 10px; margin: 8px 0; }
+.pat-linha { display: flex; align-items: center; gap: 10px; margin: 0; }
+.pat-linha > span { flex: 1; min-width: 0; }
+.pat-linha input { width: 110px; flex: none; min-height: 48px; font-size: 1.2rem; text-align: center; letter-spacing: .08em; margin: 0; }
+.pat-extra .pat-linha input:first-child { flex: 1; width: auto; text-align: left; letter-spacing: 0; font-size: 1rem; }
+.pat-extra .pat-linha { margin-top: 8px; }
+.pat-lista { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 4px; }
+.pat-lista li { padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.pat-lista li b { display: inline-block; min-width: 52px; font-variant-numeric: tabular-nums; }
+.pat-lista li.v-problema { color: #8a5a00; }
+.pat-lista li.v-faltando { color: #b3261e; }
+.pat-hist { font-size: .9rem; opacity: .85; margin: 6px 0 10px; }
+.pat-conf { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin: 0; display: grid; gap: 8px; }
+.pat-conf legend { padding: 0 4px; }
+.pat-opcoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.pat-conf input[type=text], .pat-conf input:not([type]) { margin: 0; }
+.pat-fora { margin: 0 0 12px; }
+.pat-fora ul { padding-left: 18px; }
