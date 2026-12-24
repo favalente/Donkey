@@ -164,6 +164,29 @@ function dh_lembretes_rodar(): array
     } catch (Throwable $e) {
         error_log('Pagamento dos gerentes: ' . $e->getMessage());
     }
+    // Contas a pagar (débitos do fluxo de caixa) que vencem hoje: um aviso por dia, às 8h
+    try {
+        $chave = 'caixa-vence|' . date('Y-m-d');
+        if (date('H:i') >= '08:00' && !isset(dh_lembretes()['enviados'][$chave])) {
+            $hoje = date('Y-m-d');
+            $vence = array_values(array_filter(dh_caixa_ativos(dh_caixa()), fn($x) => $x['tipo'] === 'saida' && empty($x['pago'])
+                && $x['data'] === $hoje && ($x['cod'] ?? '') !== DH_CAIXA_TRANSF));
+            if ($vence) {
+                usort($vence, fn($a, $b) => (float) $b['valor'] <=> (float) $a['valor']);
+                $total = array_sum(array_map(fn($x) => (float) $x['valor'], $vence));
+                $nomes = array_map(fn($x) => (($x['pessoa'] ?? '') ?: (($x['historico'] ?? '') ?: 'Sem nome')) . ' ' . dh_moeda((float) $x['valor']), array_slice($vence, 0, 5));
+                $txt = implode(' · ', $nomes) . (count($vence) > 5 ? ' e mais ' . (count($vence) - 5) : '') . '.';
+                dh_notificar('caixa', '⏰', (count($vence) === 1 ? '1 conta vence hoje' : count($vence) . ' contas vencem hoje') . ' · ' . dh_moeda($total), $txt,
+                    './?acao=caixa&ver=hoje', '', [], 'caixa_vencimento');
+                $feitos[] = 'Contas que vencem hoje';
+            }
+            $l = dh_lembretes();
+            $l['enviados'][$chave] = $hoje;
+            dh_lembretes_salvar($l);
+        }
+    } catch (Throwable $e) {
+        error_log('Contas que vencem hoje: ' . $e->getMessage());
+    }
     // Lembrete diário dos cadernos de brassagem
     try {
         $chave = dh_brassagem_lembrete_rodar(dh_lembretes()['enviados']);
