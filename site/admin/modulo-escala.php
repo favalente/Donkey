@@ -92,6 +92,24 @@ function escala_acao(string $acao): bool
             exigir('freelancers');
             return true;
 
+        case 'escala-segunda':
+            // "Vai abrir segunda esta semana?" (casa abre na segunda só de vez em quando)
+            exigir_post();
+            exigir('escala');
+            $segunda = escala_semana_param();
+            $e = dh_escala();
+            if (!empty($_POST['abre'])) {
+                $e['segundas'][$segunda] = true;
+                $msg = 'Segunda ' . date('d/m', strtotime($segunda)) . ' entrou na escala desta semana.';
+            } else {
+                unset($e['segundas'][$segunda]);
+                $msg = !empty($e['dias'][$segunda]['posicoes'])
+                    ? 'Segunda desmarcada. A escala que já estava montada na segunda continua aparecendo; apague as pessoas se não for abrir.'
+                    : 'Segunda tirada da escala desta semana.';
+            }
+            dh_escala_salvar($e);
+            ir('./?acao=escala&semana=' . $segunda, $msg);
+
         case 'gerentes-planilha':
             // Planilha do mês (abre no Excel): cada dia com o gerente e o valor, e o total de cada sócio
             exigir('freelancers');
@@ -189,7 +207,7 @@ function escala_acao(string $acao): bool
             $telaErro = 'escala';
             $segunda = escala_semana_param();
             $e = dh_escala();
-            $dias = array_values(array_filter(dh_semana_dias($segunda), fn($d) => isset(DH_ESCALA_DIAS_ABERTOS[(int) date('N', strtotime($d))])));
+            $dias = dh_escala_dias_abertos($e, $segunda);
             foreach ((array) ($_POST['g'] ?? []) as $d => $id) {
                 if (in_array($d, $dias, true)) {
                     if ($id !== '' && dh_escala_socio($e, (string) $id)) {
@@ -520,7 +538,7 @@ function escala_tela_semana(): void
     global $csrf, $erro;
     $e = dh_escala();
     $segunda = escala_semana_param();
-    $dias = array_values(array_filter(dh_semana_dias($segunda), fn($d) => isset(DH_ESCALA_DIAS_ABERTOS[(int) date('N', strtotime($d))]) || !empty($e['dias'][$d]['posicoes'])));
+    $dias = array_values(array_filter(dh_semana_dias($segunda), fn($d) => dh_escala_aberto($e, $d) || !empty($e['dias'][$d]['posicoes'])));
     $vazia = !array_filter($dias, fn($d) => !empty($e['dias'][$d]['posicoes']));
     $anterior = date('Y-m-d', strtotime($segunda . ' -7 days'));
     $temAnterior = (bool) array_filter(dh_semana_dias($anterior), fn($d) => !empty($e['dias'][$d]['posicoes']));
@@ -535,6 +553,11 @@ function escala_tela_semana(): void
         </nav>
       </div>
       <div class="sem-impressao"><?php escala_nav_semana('escala', $segunda); ?></div>
+      <form method="post" action="./?acao=escala-segunda" class="escala-segunda sem-impressao"><?= $csrf ?><input type="hidden" name="semana" value="<?= $segunda ?>">
+        <label><input type="checkbox" name="abre" value="1" <?= !empty($e['segundas'][$segunda]) ? 'checked' : '' ?> onchange="this.form.submit()">
+          <span>Vai abrir segunda esta semana? <small>(segunda, <?= date('d/m', strtotime($segunda)) ?>)</small></span></label>
+        <noscript><button class="btn secundario">Salvar</button></noscript>
+      </form>
       <?php if ($dias): ?>
         <nav class="escala-dias sem-impressao" aria-label="Ir para o dia">
           <?php foreach ($dias as $d): $ps = $e['dias'][$d]['posicoes'] ?? []; $ok = count(array_filter($ps, fn($p) => $p['pessoa'] !== '')); $cls = !$ps ? 'vazio' : ($ok < count($ps) ? 'falta' : 'cheio'); ?>
@@ -980,7 +1003,7 @@ function financeiro_abas(string $ativa): void
 function escala_card_gerentes(array $e, string $segunda): void
 {
     global $csrf, $usuarios;
-    $dias = array_values(array_filter(dh_semana_dias($segunda), fn($d) => isset(DH_ESCALA_DIAS_ABERTOS[(int) date('N', strtotime($d))])));
+    $dias = dh_escala_dias_abertos($e, $segunda);
     $socios = $e['socios'] ?? [];
     $conta = [];
     foreach ($dias as $d) {

@@ -601,7 +601,7 @@ h3 small { font-weight: 400; color: var(--muted); }
 .semana-centro small { display: block; color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; }
 .semana-centro strong { display: block; font-size: 1.25rem; }
 .semana-hoje { display: inline-block; margin-top: 3px; font-size: .8rem; font-weight: 600; }
-.escala-dias { display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); gap: 6px; margin: 0 0 6px; }
+.escala-dias { display: grid; grid-template-columns: repeat(auto-fit, minmax(40px, 1fr)); gap: 6px; margin: 0 0 6px; }
 .escala-dias a { display: flex; flex-direction: column; align-items: center; padding: 6px 2px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-decoration: none; line-height: 1.2; }
 .escala-dias b { font-size: .72rem; text-transform: uppercase; color: var(--muted); }
 .escala-dias span { font-size: 1.15rem; font-weight: 700; }
@@ -1406,3 +1406,9 @@ tr.linha-chuva td { background: rgba(45, 111, 183, .08); }
 .pat-conf input[type=text], .pat-conf input:not([type]) { margin: 0; }
 .pat-fora { margin: 0 0 12px; }
 .pat-fora ul { padding-left: 18px; }
+
+/* Escala: "Vai abrir segunda esta semana?" */
+.escala-segunda { margin: 0 0 10px; }
+.escala-segunda label { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); font-weight: 600; cursor: pointer; margin: 0; }
+.escala-segunda input[type=checkbox] { width: 26px; height: 26px; flex: none; margin: 0; accent-color: var(--accent, #e8a23a); }
+.escala-segunda small { font-weight: 400; color: var(--muted); }

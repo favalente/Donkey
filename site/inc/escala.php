@@ -10,6 +10,17 @@ const DH_ARQ_ESCALA = DH_RAIZ . '/dados/escala.json';
 const DH_DIAS_SEMANA_ESCALA = [1 => 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
 // Dias de funcionamento e a saída de costume (Ter a Qui até 23h, Sex e Sáb até 0h, Dom até 22h; a equipe sai 30 min depois)
 const DH_ESCALA_DIAS_ABERTOS = [2 => '23:00', 3 => '23:00', 4 => '23:00', 5 => '00:00', 6 => '00:00', 7 => '22:00'];
+// A casa abre na segunda só de vez em quando (ex.: entre Natal e Réveillon): marcado por semana em $e['segundas']
+function dh_escala_aberto(array $e, string $dia): bool
+{
+    $n = (int) date('N', strtotime($dia));
+    return isset(DH_ESCALA_DIAS_ABERTOS[$n]) || ($n === 1 && !empty($e['segundas'][$dia]));
+}
+
+function dh_escala_dias_abertos(array $e, string $segunda): array
+{
+    return array_values(array_filter(dh_semana_dias($segunda), fn($d) => dh_escala_aberto($e, $d)));
+}
 const DH_ESCALA_ENTRADA_FIXO = '16:00';
 const DH_ESCALA_ENTRADA_FREELA = '17:00';
 // Funções e diárias de nov/2026: [Ter a Qui, Sex e Sáb, Domingo]. Atendentes (Rooftop, Pisos, Calçada) 90/120/80,
@@ -464,7 +475,7 @@ function dh_escala_dia_num(string $p): ?int
 // Devolve [nome => [números dos dias 1..7]] (só os dias em que a casa abre)
 function dh_escala_ler_disponibilidade(string $texto): array
 {
-    $abertos = array_keys(DH_ESCALA_DIAS_ABERTOS);
+    $abertos = [1, 2, 3, 4, 5, 6, 7];
     $diaRe = '(segunda|terca|terça|quarta|quinta|sexta|sabado|sábado|domingo)(?:-feira)?';
     $r = [];
     foreach (preg_split('/\R/u', $texto) as $ln) {
@@ -576,7 +587,7 @@ function dh_escala_sugerir(array $e, string $segunda, array $disp): array
     $r = [];
     foreach (dh_semana_dias($segunda) as $dia) {
         $n = (int) date('N', strtotime($dia));
-        if (!isset(DH_ESCALA_DIAS_ABERTOS[$n])) {
+        if (!dh_escala_aberto($e, $dia)) {
             continue;
         }
         $pos = $e['dias'][$dia]['posicoes'] ?? [];
