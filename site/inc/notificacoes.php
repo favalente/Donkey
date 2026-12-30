@@ -20,6 +20,7 @@ const DH_NOTIF_TIPOS = [
     'delivery_assinado' => ['entregas', '🚚', 'Novo Chope Delivery', 'Quando um pedido de chope fica assinado pelas duas partes (abre o card da entrega)', 'equipe'],
     'contagem_enviada' => ['contagem', '📦', 'Contagem de estoque enviada', 'Quando o barman envia a contagem', 'admin'],
     'manutencao_nova' => ['manutencao', '🔧', 'Nova manutenção', 'Quando alguém inclui uma manutenção', 'todos'],
+    'manutencao_pendente' => ['manutencao', '⏳', 'Manutenções pendentes', 'Às 9h: o que ainda não foi finalizado na Manutenção (urgentes e mais antigas primeiro)', 'todos'],
     'manutencao_feita' => ['manutencao', '✅', 'Manutenção feita', 'Quando a manutenção que você pediu é feita', 'todos'],
     'pagamento_novo' => ['caixa', '💸', 'Novo pagamento diário', 'Quando alguém coloca um pagamento do dia para o financeiro pagar', 'todos'],
     'caixa_vencimento' => ['caixa', '⏰', 'Contas que vencem hoje', 'Às 8h: os débitos do fluxo de caixa que vencem no dia e ainda não foram pagos', 'todos'],

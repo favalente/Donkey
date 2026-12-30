@@ -187,6 +187,31 @@ function dh_lembretes_rodar(): array
     } catch (Throwable $e) {
         error_log('Contas que vencem hoje: ' . $e->getMessage());
     }
+    // Manutenções pendentes (não finalizadas): um aviso por dia, às 9h; urgentes e mais antigas primeiro
+    try {
+        $chave = 'manut-pendente|' . date('Y-m-d');
+        if (date('H:i') >= '09:00' && !isset(dh_lembretes()['enviados'][$chave])) {
+            $abertas = array_values(array_filter(dh_manutencao()['itens'], fn($x) => dh_manutencao_status($x) !== 'finalizado'));
+            if ($abertas) {
+                usort($abertas, fn($a, $b) => [($b['prioridade'] ?? '') === 'urgente', dh_manutencao_dias($b)] <=> [($a['prioridade'] ?? '') === 'urgente', dh_manutencao_dias($a)]);
+                $urg = count(array_filter($abertas, fn($x) => ($x['prioridade'] ?? '') === 'urgente'));
+                $and = count(array_filter($abertas, fn($x) => dh_manutencao_status($x) === 'andamento'));
+                $dias = fn($n) => $n === 0 ? 'hoje' : ($n === 1 ? 'há 1 dia' : 'há ' . $n . ' dias');
+                $itens = array_map(fn($x) => (($x['prioridade'] ?? '') === 'urgente' ? '🔴 ' : '') . $x['titulo'] . (($x['setor'] ?? '') !== '' ? ' (' . $x['setor'] . ')' : '')
+                    . ' · ' . $dias(dh_manutencao_dias($x)), array_slice($abertas, 0, 5));
+                $titulo = (count($abertas) === 1 ? '1 manutenção pendente' : count($abertas) . ' manutenções pendentes')
+                    . ($urg ? ' (' . $urg . ($urg === 1 ? ' urgente' : ' urgentes') . ')' : '');
+                $txt = implode(' · ', $itens) . (count($abertas) > 5 ? ' e mais ' . (count($abertas) - 5) : '') . '.' . ($and ? ' Em andamento: ' . $and . '.' : '');
+                dh_notificar('manutencao', '⏳', $titulo, $txt, './?acao=manutencao', '', [], 'manutencao_pendente');
+                $feitos[] = 'Manutenções pendentes';
+            }
+            $l = dh_lembretes();
+            $l['enviados'][$chave] = date('Y-m-d');
+            dh_lembretes_salvar($l);
+        }
+    } catch (Throwable $e) {
+        error_log('Manutenções pendentes: ' . $e->getMessage());
+    }
     // Lembrete diário dos cadernos de brassagem
     try {
         $chave = dh_brassagem_lembrete_rodar(dh_lembretes()['enviados']);
