@@ -155,6 +155,41 @@ function brassagem_acao(string $acao): bool
             }
             return true;
 
+        case 'brassagem-lote-receita':
+            // Caderno sem receita: escolher à mão uma receita que já existe (nome diferente no BeerSmith, cadastro duplicado…)
+            exigir_post();
+            exigir('brassagem');
+            $b = dh_brassagem();
+            $i = dh_brassagem_indice($b['lotes'], (string) ($_POST['id'] ?? ''));
+            if ($i === null) {
+                throw new RuntimeException('Caderno não encontrado.');
+            }
+            $r = dh_receitas();
+            $rc = null;
+            foreach ($r['receitas'] as $n => $x) {
+                if ($x['id'] === (string) ($_POST['receita'] ?? '')) {
+                    $rc = $x;
+                    $rn = $n;
+                }
+            }
+            if (!$rc) {
+                throw new RuntimeException('Escolha a receita na lista.');
+            }
+            $b['lotes'][$i]['receita'] = dh_receita_copia($rc);
+            $cv = dh_lote_cerveja($b['lotes'][$i]);
+            $msg = 'Receita "' . $rc['nome'] . '" ligada a este caderno.';
+            // Receita sem cerveja (ou de uma cerveja que não existe mais): passa a ser desta cerveja, para os próximos lotes
+            $cervejas = array_column(dh_brassagem_cervejas(), 'nome', 'id');
+            if ($cv && !isset($cervejas[$rc['cerveja_id'] ?? ''])) {
+                $r['receitas'][$rn]['cerveja_id'] = $cv['id'];
+                dh_receitas_salvar($r);
+                $msg .= ' Os próximos lotes da ' . $cv['nome'] . ' já vêm com ela.';
+            } elseif ($cv && ($rc['cerveja_id'] ?? '') !== $cv['id']) {
+                $msg .= ' (Ela continua cadastrada para a ' . $cervejas[$rc['cerveja_id']] . '.)';
+            }
+            dh_brassagem_salvar($b);
+            ir('./?acao=brassagem-lote&id=' . rawurlencode($b['lotes'][$i]['id']), $msg);
+
         case 'brassagem-alerta-lido':
             exigir_post();
             exigir('brassagem');
@@ -741,7 +776,19 @@ function brassagem_tela_lote(): void
               <?php receitas_resumo($rc); ?>
             </details>
           <?php elseif ($cv): ?>
-            <p class="dica sem-impressao">A <?= e($cv['nome']) ?> ainda não tem receita. <a href="./?acao=receita&amp;cerveja=<?= e(rawurlencode($cv['id'])) ?>">Adicionar em Receitas</a> (depois, é só salvar o cabeçalho para ela entrar no caderno).</p>
+            <p class="dica sem-impressao">Não achei a receita da <?= e($cv['nome']) ?>. <a href="./?acao=receita&amp;cerveja=<?= e(rawurlencode($cv['id'])) ?>">Adicionar em Receitas</a></p>
+            <?php $todas = dh_receitas()['receitas']; $nomesCv = array_column(dh_brassagem_cervejas(), 'nome', 'id'); usort($todas, fn($a, $b) => strnatcasecmp($a['nome'], $b['nome'])); ?>
+            <?php if ($todas): ?>
+              <form method="post" action="./?acao=brassagem-lote-receita" class="caderno-ligar-receita sem-impressao"><?= $csrf ?><input type="hidden" name="id" value="<?= e($l['id']) ?>">
+                <label>Ou escolha a receita que já existe:
+                  <select name="receita" required><option value="">— escolha —</option>
+                    <?php foreach ($todas as $x): $dono = $nomesCv[$x['cerveja_id'] ?? ''] ?? ''; ?>
+                      <option value="<?= e($x['id']) ?>"><?= e($x['nome'] ?: 'Sem nome') ?><?= $dono !== '' && $dono !== $x['nome'] ? ' · da ' . e($dono) : ($dono === '' ? ' · sem cerveja' : '') ?></option>
+                    <?php endforeach; ?>
+                  </select></label>
+                <button class="btn primario">📖 Usar esta receita</button>
+              </form>
+            <?php endif; ?>
           <?php endif; ?>
         <?php endif; ?>
 

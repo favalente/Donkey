@@ -174,20 +174,30 @@ function dh_receita_da_cerveja(array $r, string $cervejaId): ?array
     }
     $norm = fn($t) => trim(preg_replace('/\s+/', ' ', preg_replace('/\b(dh|\d+ ?(l|lts?|litros?|kg)?|20\d\d|v\d+)\b/', ' ', preg_replace('/[^a-z0-9 ]/', ' ', strtolower(dh_sem_acento((string) $t))))));
     $alvo = $norm($cervejas[$cervejaId]);
+    $junto = fn($t) => str_replace(' ', '', $t); // "Soft Hop" = "Softhop" = "SoftHop"
     if ($alvo === '') {
         return null;
     }
     foreach ($r['receitas'] as $x) {
         $ligada = $cervejas[$x['cerveja_id'] ?? ''] ?? null;
-        if ($ligada !== null && $norm($ligada) !== $alvo) {
+        if ($ligada !== null && $junto($norm($ligada)) !== $junto($alvo)) {
             continue; // é receita de outra cerveja que existe
         }
         // Mesmo nome, ou um contém o outro com pelo menos duas palavras ("premium lager" ⊂ "premium lager puro m")
-        $parecido = function (string $a) use ($alvo) {
+        $parecido = function (string $a) use ($alvo, $junto) {
+            if ($a !== '' && $junto($a) === $junto($alvo)) {
+                return true;
+            }
+            // "Softhop Session IPA" (receita do BeerSmith) para a cerveja "Softhop": começa com o nome inteiro (6+ letras)
+            $ja = $junto($a);
+            $jb = $junto($alvo);
+            if (strlen($ja) >= 6 && strlen($jb) >= 6 && (str_starts_with($ja, $jb) || str_starts_with($jb, $ja))) {
+                return true;
+            }
             $menor = strlen($a) < strlen($alvo) ? $a : $alvo;
             return $a === $alvo || ($a !== '' && str_contains($menor, ' ') && str_contains(' ' . ($menor === $a ? $alvo : $a) . ' ', ' ' . $menor . ' '));
         };
-        if (($parecido($norm($x['nome'] ?? '')) || ($ligada !== null && $norm($ligada) === $alvo))
+        if (($parecido($norm($x['nome'] ?? '')) || ($ligada !== null && $junto($norm($ligada)) === $junto($alvo)))
             && (!$achada || ($x['atualizado_em'] ?? '') > ($achada['atualizado_em'] ?? ''))) {
             $achada = $x;
         }
